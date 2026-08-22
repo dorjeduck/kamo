@@ -2,7 +2,7 @@ from kamo import MN, MM, MV, SD, SD2
 from . import NeuronID
 
 
-trait NeuronType(Copyable, Movable, Deinitable):
+trait NeuronType(Copyable, Deinitable, Movable):
     def __init__(
         out self,
         id: NeuronID,
@@ -62,4 +62,5 @@ trait NeuronType(Copyable, Movable, Deinitable):
 
     @staticmethod
     def phi_caching_capable() -> Bool:
-        ...
+        """Whether one neuron's phi matrix can be reused by the whole layer."""
+        return False

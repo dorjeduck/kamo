@@ -53,13 +53,8 @@ struct GaussianRBF(EdgeFunc):
             res[nn] = -((x[nn] - center) / (self.sigma * self.sigma)) * value
         return res^
 
-    @always_inline
-    def scale_to_unit(self, x: MV) -> MV:
-        """Scale x to the unit interval [-1, 1]."""
-        return (
-            2.0 * (x - self.x_bounds[0]) / (self.x_bounds[1] - self.x_bounds[0])
-            - 1.0
-        )
+    def bounds(self) -> SD2:
+        return self.x_bounds
 
     def set_uniform_centers(self):
         var num_centers = len(self.centers)

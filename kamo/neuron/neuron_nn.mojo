@@ -144,7 +144,3 @@ struct NeuronNN[ACTIVATION_FUNC: ACF = relu](NeuronType):
 
     def calc_dxmid_dxin(mut self, phi_der_mat: MM):
         self.dxmid_dxin = self.weights.flatten()
-
-    @staticmethod
-    def phi_caching_capable() -> Bool:
-        return False

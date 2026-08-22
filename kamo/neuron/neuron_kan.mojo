@@ -5,9 +5,9 @@ from kamo.neuron import NeuronType, NeuronID
 
 
 @fieldwise_init
-struct NeuronKAN[
-    EF: EdgeFunc = BSplineSilu[3], x_bounds: SD2 = SD2(-1, 1)
-](NeuronType):
+struct NeuronKAN[EF: EdgeFunc = BSplineSilu[3], x_bounds: SD2 = SD2(-1, 1)](
+    NeuronType
+):
     var n_in: Int  # number edges
     var xin: MV  # edges input
     var xmid: MV  # edges output, neuron input

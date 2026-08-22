@@ -13,12 +13,8 @@ struct ChebyshevPolynomial(EdgeFunc):
         self.x_bounds = x_bounds
         self.num_trainable_params = num_trainable_params
 
-    def scale_to_unit(self, x: MV) -> MV:
-        """Scale x to the unit interval [-1, 1]."""
-        return (
-            2.0 * (x - self.x_bounds[0]) / (self.x_bounds[1] - self.x_bounds[0])
-            - 1.0
-        )
+    def bounds(self) -> SD2:
+        return self.x_bounds
 
     def calc_phi_mat(self, phi_mat: MM, x: MV, grad: Bool = False):
         if not grad:

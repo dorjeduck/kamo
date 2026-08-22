@@ -17,9 +17,7 @@ struct BSplineSilu[SPLINE_DEGREE: Int = 3, ADD_SILU: Bool = True](EdgeFunc):
         self.x_bounds = x_bounds
         self.num_trainable_params = num_trainable_params
         var start = 1 if Self.ADD_SILU else 0
-        self.knots = MV(
-            num_trainable_params - start + Self.SPLINE_DEGREE + 1
-        )
+        self.knots = MV(num_trainable_params - start + Self.SPLINE_DEGREE + 1)
         self.set_uniform_knots()
 
     def calc_phi_mat(self, phi_mat: MM, xx: MV, grad: Bool = False):
@@ -32,9 +30,7 @@ struct BSplineSilu[SPLINE_DEGREE: Int = 3, ADD_SILU: Bool = True](EdgeFunc):
                 phi_mat.insert_row(0, s)
 
             for i in range(start, self.num_trainable_params):
-                var b = self.basis_function(
-                    i - start, Self.SPLINE_DEGREE, x
-                )
+                var b = self.basis_function(i - start, Self.SPLINE_DEGREE, x)
                 phi_mat.insert_row(i, b)
         else:
             if Self.ADD_SILU:
@@ -115,13 +111,8 @@ struct BSplineSilu[SPLINE_DEGREE: Int = 3, ADD_SILU: Bool = True](EdgeFunc):
 
             return term1 - term2
 
-    @always_inline
-    def scale_to_unit(self, x: MV) -> MV:
-        """Scale x to the unit interval [-1, 1]."""
-        return (
-            2.0 * (x - self.x_bounds[0]) / (self.x_bounds[1] - self.x_bounds[0])
-            - 1.0
-        )
+    def bounds(self) -> SD2:
+        return self.x_bounds
 
     def set_uniform_knots(self):
         var num_knots = len(self.knots)
