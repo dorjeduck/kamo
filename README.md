@@ -8,7 +8,7 @@ The following excerpt from the abstract of the paper [KAN: Kolmogorov-Arnold Net
 
 This repository explores KANs by porting the KAN Python implementation from [ML without tears](https://mlwithouttears.com/2024/05/15/a-from-scratch-implementation-of-kolmogorov-arnold-networks-kan/) to Mojo. This very readable Python implementation provides a flexible foundation, enabling instantiation as either a KAN or a classic MLP, which allows for various comparisons and experiments. The main focus is on understanding the core concepts rather than on optimizing performance or implementing all aspects of KANs.
 
-> **Note**: This project is based on the stable Mojo 25.5 release.
+> **Note**: This project is based on the stable Mojo 1.0 release.
 
 ## Empowering edges
 
@@ -28,7 +28,7 @@ The fundamental innovation of KANs lies in their learnable activation functions 
 **Prerequisite**:
 
 * If you don't have it, install [pixi](https://pixi.sh/latest/):
-* Run `pixi shell` within the root of the cloned repository to install the project's dependencies (Mojo 25.5), and to activate the project's virtual environment in which you can run the mojo apps.
+* Run `pixi shell` within the root of the cloned repository to install the project's dependencies (Mojo 1.0), and to activate the project's virtual environment in which you can run the mojo apps.
 
 The [ML without tears](https://mlwithouttears.com/2024/05/15/a-from-scratch-implementation-of-kolmogorov-arnold-networks-kan/) implementation offers some basic usage examples to get started. We ported the first two of them to [Mojo](https://docs.modular.com/mojo/).
 
@@ -69,6 +69,8 @@ Currently, this project is for our own educational purposes, with no immediate p
 
 ## Changelog
 
+* 2026.08.22
+  * Updated to Mojo 1.0
 * 2025.08.05
   * Updated to Mojo 25.5
 * 2025.07.29

@@ -1,94 +1,95 @@
-from random.random import seed
+from std.random import seed
+from std.time import perf_counter
 
 from kamo import MN, MM, MV, SD, SD2
 from kamo.feed_forward_network import FullyConnectedLayer
-from kamo.func import relu, tanh_act, ACF
-from kamo.func.edge import EdgeFunc, BSplineSilu
 from kamo.func.loss import LossFunction, SquaredLoss
 from kamo.libs.mopro import progress_bar, BarSettings
 from kamo.neuron import NeuronType
 from kamo.utils import str_maxlen
 
-from time import perf_counter
-
 
 struct FeedForward[NT: NeuronType, LF: LossFunction, PHI_CACHING: Bool = True]:
-    var layers: List[FullyConnectedLayer[NT, PHI_CACHING]]
+    var layers: List[FullyConnectedLayer[Self.NT, Self.PHI_CACHING]]
     var layer_len: List[Int]
     var learning_rate: SD
     var n_layers: Int
     var loss_hist: MV
 
-    var loss: LF
+    var loss: Self.LF
 
-    fn __init__(
+    def __init__(
         out self,
-        layer_len: List[Int],
+        var layer_len: List[Int],
         num_trainable_edge_params: Int,
         learning_rate: SD = 0.01,
         weights_range: SD2 = SD2(-1.0, 1.0),
         seed_val: Int = -1,
     ):
-        self.layer_len = layer_len
+        self.layer_len = layer_len^
         self.learning_rate = learning_rate
         self.n_layers = len(self.layer_len) - 1
-        self.layers = List[FullyConnectedLayer[NT, PHI_CACHING]](
+        self.layers = List[FullyConnectedLayer[Self.NT, Self.PHI_CACHING]](
             capacity=self.n_layers
         )
-
-        self.loss_hist = MV(0)
-
-        self.loss = LF(self.layer_len[-1])
-
-        for ii in range(self.n_layers):
-            self.layers.append(
-                FullyConnectedLayer[NT, PHI_CACHING](
-                    ii,
-                    layer_len[ii],
-                    layer_len[ii + 1],
-                    num_trainable_edge_params,
-                    weights_range,
-                )
-            )
 
         if seed_val == -1:
             seed(Int(perf_counter()))
         else:
             seed(seed_val)
 
-    fn __call__(mut self, x: MV) -> MV:
+        self.loss_hist = MV(0)
+
+        self.loss = Self.LF(self.layer_len[len(self.layer_len) - 1])
+
+        for ii in range(self.n_layers):
+            self.layers.append(
+                FullyConnectedLayer[Self.NT, Self.PHI_CACHING](
+                    ii,
+                    self.layer_len[ii],
+                    self.layer_len[ii + 1],
+                    num_trainable_edge_params,
+                    weights_range,
+                    ii == self.n_layers - 1,
+                )
+            )
+
+
+    def __call__(mut self, x: MV) -> MV:
         # forward pass
-        var x_in_out = x
+        var x_in_out = x.copy()
 
         for l in range(self.n_layers):
             x_in_out = self.layers[l](x_in_out)
 
-        return x_in_out
+        return x_in_out^
 
-    fn __call__(mut self, x_batch: MM) -> MM:
+    def __call__(mut self, x_batch: MM) -> MM:
         # batch forward pass
 
-        var res = MM(x_batch.rows, self.layer_len[-1])
+        var res = MM(x_batch.rows, self.layer_len[len(self.layer_len) - 1])
 
         for i in range(x_batch.rows):
             res.insert_row(i, self(x_batch.get_row(i)))
 
-        return res
+        return res^
 
-    fn backprop(mut self):
+    def backprop(mut self):
         # gradient backpropagation
-        var delta = self.layers[-1].update_grad(self.loss.get_dloss_dy())
+        var delta = self.layers[len(self.layers) - 1].update_grad(
+            self.loss.get_dloss_dy()
+        )
 
         for ll in range(self.n_layers - 2, -1, -1):
             delta = self.layers[ll].update_grad(delta)
 
-    fn gradient_descent_par(mut self):
+    def gradient_descent_par(mut self):
         # update parameters via gradient descent
         for i in range(len(self.layers)):
             for j in range(len(self.layers[i].neurons)):
                 self.layers[i].neurons[j].gradient_descent(self.learning_rate)
 
-    fn train(
+    def train(
         mut self,
         x_train: MM,
         y_train: MM,
@@ -97,14 +98,15 @@ struct FeedForward[NT: NeuronType, LF: LossFunction, PHI_CACHING: Bool = True]:
     ):
         self.loss_hist = MV(n_iter_max)
 
-        @parameter
-        fn _iter(it: Int, mut bs: BarSettings) -> Bool:
+        def _iter(it: Int, mut bs: BarSettings) {
+            mut self, imm x_train, imm y_train, imm loss_tolerance
+        } -> Bool:
             var loss: SD = 0.0  # reset loss
 
             # zero grad
             for i in range(len(self.layers)):
                 self.layers[i].zero_grad(
-                    which=List[String]("weights", "bias")
+                    which=["weights", "bias"]
                 )  # reset gradient wrt par to zero
 
             for ii in range(x_train.rows):
@@ -116,7 +118,7 @@ struct FeedForward[NT: NeuronType, LF: LossFunction, PHI_CACHING: Bool = True]:
 
                 # zero
                 for i in range(len(self.layers)):
-                    self.layers[i].zero_grad(which=List[String]("xin"))
+                    self.layers[i].zero_grad(which=["xin"])
 
                 # backward propagation
                 self.backprop()
@@ -124,7 +126,6 @@ struct FeedForward[NT: NeuronType, LF: LossFunction, PHI_CACHING: Bool = True]:
             self.loss_hist[it] = loss
 
             if loss < loss_tolerance:
-                # print(loss, "Convergence has been attained!")
                 bs.postfix = (
                     "loss: " + str_maxlen(String(loss), 6) + ", Convergence!"
                 )
@@ -138,6 +139,6 @@ struct FeedForward[NT: NeuronType, LF: LossFunction, PHI_CACHING: Bool = True]:
 
             return True
 
-        progress_bar[_iter](
-            n_iter_max, bar_size=10, bar_fill="🔥", bar_empty="  "
+        progress_bar(
+            n_iter_max, _iter, bar_size=10, bar_fill="🔥", bar_empty="  "
         )

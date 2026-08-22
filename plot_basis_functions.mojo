@@ -1,11 +1,11 @@
 
-from python import Python
+from std.python import Python
 
 from kamo import MN,MM,SD2
 from kamo.func.edge import BSplineSilu,ChebyshevPolynomial,GaussianRBF
 from kamo.utils import BasisFunctionPlotter
 
-fn main() raises:
+def main() raises:
     var num_func = 8
     var num_plot_data = 200
    

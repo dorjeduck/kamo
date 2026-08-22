@@ -1,73 +1,70 @@
-from time.time import sleep, now
 from .bar_printer import BarPrinter, BarSettings
-from .utils import (
-    format_float,
-    format_seconds,
-    int_to_padded_string,
-    mult_string,
-)
 
 
-fn vectorize_bar[
-    callback: fn[Int] (Int, /) capturing -> None, nelts: Int
+def vectorize_bar[
+    nelts: Int
 ](
     total: Int,
+    callback: Some[def[width: Int] (Int) -> None],
     prefix: String = "",
     postfix: String = "",
     bar_size: Int = 50,
     bar_fill: String = "█",
     bar_empty: String = "░",
 ):
-    fn _f[nelts: Int](iv: Int, inout bs: BarSettings, /) capturing -> Bool:
-        callback[nelts](iv)
+    def _f[width: Int](iv: Int, mut bs: BarSettings) {imm callback} -> Bool:
+        callback[width](iv)
         return True
 
-    vectorize_bar[_f, nelts](
-        total, prefix, postfix, bar_size, bar_fill, bar_empty
+    vectorize_bar[nelts](
+        total, _f, prefix, postfix, bar_size, bar_fill, bar_empty
     )
 
 
-fn vectorize_bar[
-    callback: fn[Int] (Int, /) capturing -> Bool, nelts: Int
+def vectorize_bar[
+    nelts: Int
 ](
     total: Int,
+    callback: Some[def[width: Int] (Int) -> Bool],
     prefix: String = "",
     postfix: String = "",
     bar_size: Int = 50,
     bar_fill: String = "█",
     bar_empty: String = "░",
 ):
-    fn _f[nelts: Int](iv: Int, inout bs: BarSettings, /) capturing -> Bool:
-        return callback[nelts](iv)
+    def _f[width: Int](iv: Int, mut bs: BarSettings) {imm callback} -> Bool:
+        return callback[width](iv)
 
-    vectorize_bar[_f, nelts](
-        total, prefix, postfix, bar_size, bar_fill, bar_empty
+    vectorize_bar[nelts](
+        total, _f, prefix, postfix, bar_size, bar_fill, bar_empty
     )
 
 
-fn vectorize_bar[
-    callback: fn[Int] (Int, inout BarSettings, /) capturing -> None, nelts: Int
+def vectorize_bar[
+    nelts: Int
 ](
     total: Int,
+    callback: Some[def[width: Int] (Int, mut BarSettings) -> None],
     prefix: String = "",
     postfix: String = "",
     bar_size: Int = 50,
     bar_fill: String = "█",
     bar_empty: String = "░",
 ):
-    fn _f[nelts: Int](iv: Int, inout bs: BarSettings, /) capturing -> Bool:
-        callback[nelts](iv, bs)
+    def _f[width: Int](iv: Int, mut bs: BarSettings) {imm callback} -> Bool:
+        callback[width](iv, bs)
         return True
 
-    vectorize_bar[_f, nelts](
-        total, prefix, postfix, bar_size, bar_fill, bar_empty
+    vectorize_bar[nelts](
+        total, _f, prefix, postfix, bar_size, bar_fill, bar_empty
     )
 
 
-fn vectorize_bar[
-    callback: fn[Int] (Int, inout BarSettings, /) capturing -> Bool, nelts: Int
+def vectorize_bar[
+    nelts: Int
 ](
     total: Int,
+    callback: Some[def[width: Int] (Int, mut BarSettings) -> Bool],
     prefix: String = "",
     postfix: String = "",
     bar_size: Int = 50,
@@ -75,15 +72,16 @@ fn vectorize_bar[
     bar_empty: String = "░",
 ):
     """
-    A simple progress bar.
+    A simple progress bar for vectorized loops.
 
     Parameters:
-        callback: Function to call in each iteration.
-        nelts: Numder of elements for the vectorized operations.
+        nelts: Number of elements for the vectorized operations.
 
     Args:
         total: The number of iterations.
+        callback: Function to call in each iteration.
         prefix: Prefix string to display before the progress bar. (default: '')
+        postfix: Postfix string to display after the progress bar. (default: '')
         bar_size: The size of the progress bar. (default: 50)
         bar_fill: Bar fill character.  (default: "█")
         bar_empty: Bar empty character. (default: "░")

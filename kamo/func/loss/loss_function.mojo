@@ -1,21 +1,21 @@
 from kamo import MN, MM, MV, SD, SD2
 
 
-trait LossFunction:
-    fn __init__(out self, n_in: Int):
-        pass
+trait LossFunction(Copyable, Movable, Deinitable):
+    def __init__(out self, n_in: Int):
+        ...
 
-    fn __call__(mut self, y: MV, y_train: MV) -> SD:
-        pass
+    def __call__(mut self, y: MV, y_train: MV) -> SD:
+        ...
 
-    fn get_loss(self) -> SD:
-        pass
+    def get_loss(self) -> SD:
+        ...
 
-    fn get_dloss_dy(self) -> MV:
-        pass
+    def get_dloss_dy(self) -> MV:
+        ...
 
-    fn calc_loss(mut self):
-        pass
+    def calc_loss(mut self):
+        ...
 
-    fn calc_dloss_dy(mut self):
-        pass
+    def calc_dloss_dy(mut self):
+        ...

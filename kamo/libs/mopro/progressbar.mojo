@@ -1,67 +1,56 @@
-from time.time import sleep, perf_counter
 from .bar_printer import BarPrinter, BarSettings
-from .utils import (
-    format_float,
-    format_seconds,
-    int_to_padded_string,
-    mult_string,
-)
 
 
-fn progress_bar[
-    callback: fn (Int, /) capturing -> None
-](
+def progress_bar(
     total: Int,
+    callback: Some[def (Int) -> None],
     prefix: String = "",
     postfix: String = "",
     bar_size: Int = 50,
     bar_fill: String = "█",
     bar_empty: String = "░",
 ):
-    fn _f(i: Int, mut bs: BarSettings, /) capturing -> Bool:
+    def _f(i: Int, mut bs: BarSettings) {imm callback} -> Bool:
         callback(i)
         return True
 
-    progress_bar[_f](total, prefix, postfix, bar_size, bar_fill, bar_empty)
+    progress_bar(total, _f, prefix, postfix, bar_size, bar_fill, bar_empty)
 
 
-fn progress_bar[
-    callback: fn (Int, /) capturing -> Bool
-](
+def progress_bar(
     total: Int,
+    callback: Some[def (Int) -> Bool],
     prefix: String = "",
     postfix: String = "",
     bar_size: Int = 50,
     bar_fill: String = "█",
     bar_empty: String = "░",
 ):
-    fn _f(i: Int, mut bs: BarSettings, /) capturing -> Bool:
+    def _f(i: Int, mut bs: BarSettings) {imm callback} -> Bool:
         return callback(i)
 
-    progress_bar[_f](total, prefix, postfix, bar_size, bar_fill, bar_empty)
+    progress_bar(total, _f, prefix, postfix, bar_size, bar_fill, bar_empty)
 
 
-fn progress_bar[
-    callback: fn (Int, mut BarSettings, /) capturing -> None
-](
+def progress_bar(
     total: Int,
+    callback: Some[def (Int, mut BarSettings) -> None],
     prefix: String = "",
     postfix: String = "",
     bar_size: Int = 50,
     bar_fill: String = "█",
     bar_empty: String = "░",
 ):
-    fn _f(i: Int, mut bs: BarSettings, /) capturing -> Bool:
+    def _f(i: Int, mut bs: BarSettings) {imm callback} -> Bool:
         callback(i, bs)
         return True
 
-    progress_bar[_f](total, prefix, postfix, bar_size, bar_fill, bar_empty)
+    progress_bar(total, _f, prefix, postfix, bar_size, bar_fill, bar_empty)
 
 
-fn progress_bar[
-    callback: fn (Int, mut BarSettings, /) capturing -> Bool
-](
+def progress_bar(
     total: Int,
+    callback: Some[def (Int, mut BarSettings) -> Bool],
     prefix: String = "",
     postfix: String = "",
     bar_size: Int = 50,
@@ -71,11 +60,9 @@ fn progress_bar[
     """
     A simple progress bar.
 
-    Parameters:
-        callback: Function to call in each iteration.
-
     Args:
         total: The number of iterations.
+        callback: Function to call in each iteration.
         prefix: Prefix string to display before the progress bar. (default: '')
         postfix: Postfix string to display after the progress bar. (default: '')
         bar_size: The size of the progress bar. (default: 50)
@@ -93,4 +80,3 @@ fn progress_bar[
             bar_printer.print(step)
             break
         bar_printer.print(step + 1)
-    print("")

@@ -1,4 +1,4 @@
-from python import Python
+from std.python import Python
 
 from kamo import MN,MM,MV,SD,SD2
 from kamo.feed_forward_network import FeedForward
@@ -7,20 +7,20 @@ from kamo.func.loss import SquaredLoss
 from kamo.func.edge import BSplineSilu,ChebyshevPolynomial,GaussianRBF
 from kamo.neuron import NeuronType,NeuronKAN,NeuronNN
 
-fn main() raises:
+def main() raises:
 
-    alias SEED = 444
-    alias NUM_TRAINING_DATA = 30
+    comptime SEED = 111
+    comptime NUM_TRAINING_DATA = 30
 
     # KAN compile time settings
-    alias NUM_TRAINABLE_EDGE_PARAMS_BSPLINE = 7
-    alias NUM_TRAINABLE_EDGE_PARAMS_CHEBYSHEV = 3
-    alias NUM_TRAINABLE_EDGE_PARAMS_GAUSSIAN = 4
-    alias X_BOUNDS = SD2(-1,1)
-    alias PHI_CACHING = True
+    comptime NUM_TRAINABLE_EDGE_PARAMS_BSPLINE = 7
+    comptime NUM_TRAINABLE_EDGE_PARAMS_CHEBYSHEV = 3
+    comptime NUM_TRAINABLE_EDGE_PARAMS_GAUSSIAN = 4
+    comptime X_BOUNDS = SD2(-1,1)
+    comptime PHI_CACHING = True
    
     # NN compile time setting
-    alias ACTIVATION_NN = relu
+    comptime ACTIVATION_NN = relu
 
     ## training  parameter
     var n_max_iter_train = 5000
@@ -44,7 +44,7 @@ fn main() raises:
             PHI_CACHING
         ]
         (
-            List[Int](1,2,2,1),
+            [1, 2, 2, 1],
             num_trainable_edge_params=NUM_TRAINABLE_EDGE_PARAMS_BSPLINE,
             learning_rate=learning_rate_kan,
             weights_range=SD2(-1, 1),
@@ -65,7 +65,7 @@ fn main() raises:
             PHI_CACHING
         ]
         (
-            List[Int](1,2,2,1),
+            [1, 2, 2, 1],
             num_trainable_edge_params=NUM_TRAINABLE_EDGE_PARAMS_CHEBYSHEV,
             learning_rate=learning_rate_kan,
             weights_range=SD2(-1, 1),
@@ -87,7 +87,7 @@ fn main() raises:
             PHI_CACHING
         ]
         (
-            List[Int](1,2,2,1),
+            [1, 2, 2, 1],
             num_trainable_edge_params=NUM_TRAINABLE_EDGE_PARAMS_GAUSSIAN,
             learning_rate=learning_rate_kan,
             weights_range=SD2(-1, 1),
@@ -111,7 +111,7 @@ fn main() raises:
             SquaredLoss
         ]
         (
-            List[Int](1, 13, 1), 
+            [1, 13, 1], 
             num_trainable_edge_params=1, # layer size
             learning_rate=learning_rate_nn,
             weights_range=SD2(-.5, .5),

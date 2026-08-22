@@ -1,6 +1,7 @@
-from math import log
+from std.math import log
 
 from kamo import MN, MM, MV, SD, SD2
+from . import LossFunction
 
 
 struct CrossEntropyLoss(LossFunction):
@@ -10,7 +11,7 @@ struct CrossEntropyLoss(LossFunction):
     var loss: SD
     var y_train: MV
 
-    fn __init__(out self, n_in: Int):
+    def __init__(out self, n_in: Int):
         self.n_in = n_in
 
         self.y = MV(0)
@@ -18,27 +19,27 @@ struct CrossEntropyLoss(LossFunction):
         self.loss = 0
         self.y_train = MV(0)
 
-    fn __call__(mut self, y: MV, y_train: MV) -> SD:
+    def __call__(mut self, y: MV, y_train: MV) -> SD:
         # y: output of network
         # y_train: ground truth
-        self.y = y
-        self.y_train = y_train
+        self.y = y.copy()
+        self.y_train = y_train.copy()
         self.calc_loss()
         self.calc_dloss_dy()
         return self.loss
 
-    fn get_loss(self) -> SD:
+    def get_loss(self) -> SD:
         return self.loss
 
-    fn get_dloss_dy(self) -> MV:
-        return self.dloss_dy
+    def get_dloss_dy(self) -> MV:
+        return self.dloss_dy.copy()
 
-    fn calc_loss(mut self):
+    def calc_loss(mut self):
         self.loss = -log(
             MN.exp(self.y[Int(self.y_train[0])]) / MN.sum(MN.exp(self.y))
         )
 
-    fn calc_dloss_dy(mut self):
+    def calc_dloss_dy(mut self):
         self.dloss_dy = MN.exp(self.y) / MN.sum(MN.exp(self.y))
         for i in range(self.y_train.size):
             self.dloss_dy[Int(self.y_train[i])] -= 1

@@ -1,15 +1,13 @@
-from collections import InlineArray
-
-from kamo import MN, MM, MV, SD, SD2
+from kamo import MN, MM, MV, SD, SD2, dtype
 from kamo.func.edge import EdgeFunc, BSplineSilu
 from kamo.func import tanh_act, ACF
-from kamo.neuron import NeuronType
+from kamo.neuron import NeuronType, NeuronID
 
 
 @fieldwise_init
-struct NeuronKAN[EF: EdgeFunc = BSplineSilu[3], x_bounds: SD2 = SD2(-1, 1)](
-    NeuronType
-):
+struct NeuronKAN[
+    EF: EdgeFunc = BSplineSilu[3], x_bounds: SD2 = SD2(-1, 1)
+](NeuronType):
     var n_in: Int  # number edges
     var xin: MV  # edges input
     var xmid: MV  # edges output, neuron input
@@ -26,20 +24,21 @@ struct NeuronKAN[EF: EdgeFunc = BSplineSilu[3], x_bounds: SD2 = SD2(-1, 1)](
     var dloss_dw: MM  # (composite) derivative d loss / d w
     var dloss_dbias: SD  # (composite) derivative d loss / d bias
 
-    var edge_func: EF  # edge functions
+    var edge_func: Self.EF  # edge functions
     var activation: ACF  # neuron activation function
 
     var unit_vec: MV
     var id: NeuronID
     var calc_phi_mat: Bool
 
-    fn __init__(
+    def __init__(
         out self,
         id: NeuronID,
         n_in: Int,
         num_trainable_edge_params: Int,
         weights_range: SD2,
         calc_phi_mat: Bool = True,
+        linear_output: Bool = False,  # not used by KAN
     ):
         self.id = id
         self.n_in = n_in
@@ -50,7 +49,10 @@ struct NeuronKAN[EF: EdgeFunc = BSplineSilu[3], x_bounds: SD2 = SD2(-1, 1)](
             weights_range[1],
         )
 
-        self.edge_func = EF(num_trainable_edge_params, x_bounds)
+        self.edge_func = Self.EF(
+            num_trainable_edge_params,
+            Self.x_bounds,
+        )
 
         self.xin = MV(self.n_in)
         self.xmid = MV(self.n_in)
@@ -73,12 +75,9 @@ struct NeuronKAN[EF: EdgeFunc = BSplineSilu[3], x_bounds: SD2 = SD2(-1, 1)](
 
         self.calc_phi_mat = calc_phi_mat
 
-    fn __del__(owned self):
-        pass
-
     ## common to all neuron types
 
-    fn __call__(mut self, x: MV, phi_mat: MM, phi_mat_der: MM) -> SD:
+    def __call__(mut self, x: MV, phi_mat: MM, phi_mat_der: MM) -> SD:
         MN.inplace_copy(self.xin, x)
 
         # forward pass: compute neuron's output
@@ -98,64 +97,63 @@ struct NeuronKAN[EF: EdgeFunc = BSplineSilu[3], x_bounds: SD2 = SD2(-1, 1)](
         # return neuron output
         return self.xout
 
-    fn calc_dxout_dxin(self):
+    def calc_dxout_dxin(self):
         MN.inplace_copy(self.dxout_dxin, self.dxout_dxmid * self.dxmid_dxin)
 
-    fn get_dxout_dxin(self) -> MV:
-        return self.dxout_dxin
+    def get_dxout_dxin(self) -> MV:
+        return self.dxout_dxin.copy()
 
-    fn calc_dxout_dw(self):
+    def calc_dxout_dw(self):
         MN.inplace_copy(
             self.dxout_dw, MN.diag(self.dxout_dxmid) @ self.dxmid_dw
         )
 
-    fn update_dloss_dw_dbias(mut self, dloss_dxout: SD):
+    def update_dloss_dw_dbias(mut self, dloss_dxout: SD):
         self.dloss_dw += self.dxout_dw * dloss_dxout
         self.dloss_dbias += self.dxout_dbias * dloss_dxout
 
-    fn gradient_descent(mut self, learning_rate: SD):
+    def gradient_descent(mut self, learning_rate: SD):
         self.weights -= learning_rate * self.dloss_dw
         self.bias -= learning_rate * self.dloss_dbias
 
-    fn zero_dloss_dw(self):
+    def zero_dloss_dw(self):
         self.dloss_dw.zero()
 
-    fn zero_dloss_dbias(mut self):
+    def zero_dloss_dbias(mut self):
         self.dloss_dbias = 0.0
 
     ## kan specific
 
-    fn calc_xmid(self, phi_mat: MM):
+    def calc_xmid(self, phi_mat: MM):
         if self.calc_phi_mat:
-            self.edge_func.calc_phi_mat(phi_mat, self.xin)
+            self.edge_func.calc_phi_mat(phi_mat, self.xin, False)
 
-        # print(">>",self.weights.shape(),phi_mat.shape())
         MN.inplace_copy(self.xmid, MN.sum(self.weights * phi_mat, axis=0))
 
-    fn calc_xout(mut self):
-        self.xout = self.activation(MN.sum(self.xmid))
+    def calc_xout(mut self):
+        self.xout = self.activation(MN.sum(self.xmid), False)
 
-    fn calc_dxout_dxmid(mut self):
+    def calc_dxout_dxmid(mut self):
         MN.inplace_copy(
             self.dxout_dxmid,
             self.activation(Scalar[dtype](MN.sum(self.xmid)), True)
             * self.unit_vec,
         )
 
-    fn calc_dxmid_dw(mut self, phi_mat: MM):
+    def calc_dxmid_dw(mut self, phi_mat: MM):
         MN.inplace_copy(self.dxmid_dw, phi_mat)
 
-    fn calc_dxmid_dxin(mut self, phi_der_mat: MM):
+    def calc_dxmid_dxin(mut self, phi_der_mat: MM):
         if self.calc_phi_mat:
             self.edge_func.calc_phi_mat(phi_der_mat, self.xin, True)
         MN.inplace_copy(
             self.dxmid_dxin, MN.sum(self.weights * phi_der_mat, axis=0)
         )
 
-    fn calc_dxout_dbias(mut self):
+    def calc_dxout_dbias(mut self):
         # no bias in KAN!
         self.dxout_dbias = 0
 
     @staticmethod
-    fn phi_caching_capable() -> Bool:
+    def phi_caching_capable() -> Bool:
         return True

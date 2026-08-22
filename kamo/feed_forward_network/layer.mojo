@@ -4,11 +4,11 @@ from kamo.neuron import NeuronType, NeuronID
 
 @fieldwise_init
 struct FullyConnectedLayer[NT: NeuronType, PHI_CACHING: Bool](
-    Copyable & Movable
+    Copyable, Movable
 ):
     var n_in: Int
     var n_out: Int
-    var neurons: List[NT]
+    var neurons: List[Self.NT]
     var xin: MV
     var xout: MV
     var dloss_dxin: MV
@@ -20,29 +20,31 @@ struct FullyConnectedLayer[NT: NeuronType, PHI_CACHING: Bool](
 
     var do_phi_caching: Bool
 
-    fn __init__(
+    def __init__(
         out self,
         id: Int,
         n_in: Int,
         n_out: Int,
         num_trainable_edge_params: Int,
-        weights_range: InlineArray[SD, 2] = InlineArray[SD, 2](-1.0, 1.0),
+        weights_range: SD2 = SD2(-1.0, 1.0),
+        is_output_layer: Bool = False,
     ):
         self.id = id
         self.n_in = n_in
         self.n_out = n_out
-        self.neurons = List[NT](capacity=self.n_out)
+        self.neurons = List[Self.NT](capacity=self.n_out)
 
-        self.do_phi_caching = PHI_CACHING and NT.phi_caching_capable()
+        self.do_phi_caching = Self.PHI_CACHING and Self.NT.phi_caching_capable()
         for i in range(self.n_out):
             self.neurons.append(
-                NT(
+                Self.NT(
                     NeuronID(self.id, i),
                     self.n_in,
                     num_trainable_edge_params,
                     weights_range,
                     i == 0
                     or not self.do_phi_caching,  # only first neuron in layer calculates
+                    is_output_layer,
                 )
             )
 
@@ -54,31 +56,29 @@ struct FullyConnectedLayer[NT: NeuronType, PHI_CACHING: Bool](
         self.phi_der_mat = MM(num_trainable_edge_params, self.n_in)
         self.zero_grad()
 
-    fn __call__(mut self, x: MV) -> MV:
+    def __call__(mut self, x: MV) -> MV:
         # forward pass
-        self.xin = x
+        self.xin = x.copy()
         for i in range(self.n_out):
             self.xout[i] = self.neurons[i](
                 self.xin, self.phi_mat, self.phi_der_mat
             )
-        return self.xout
+        return self.xout.copy()
 
-    fn zero_grad(
-        mut self, which: List[String] = List[String]("xin", "weights", "bias")
-    ):
+    def zero_grad(mut self, which: List[String] = ["xin", "weights", "bias"]):
         for w in which:
             if w == "xin":  # reset layer's d loss / d xin
                 self.dloss_dxin.zero()
 
             elif w == "weights":  # reset d loss / dw to zero for every neuron
-                for nn in self.neurons:
+                for ref nn in self.neurons:
                     nn.zero_dloss_dw()
 
             elif w == "bias":  # reset d loss / db to zero for every neuron
                 for i in range(len(self.neurons)):
                     self.neurons[i].zero_dloss_dbias()
 
-    fn update_grad(mut self, dloss_dxout: MV) -> MV:
+    def update_grad(mut self, dloss_dxout: MV) -> MV:
         # update gradients by chain rule
 
         for i in range(dloss_dxout.size):
@@ -88,5 +88,4 @@ struct FullyConnectedLayer[NT: NeuronType, PHI_CACHING: Bool](
             # update neuron's d loss / dw and d loss / d bias
             self.neurons[i].update_dloss_dw_dbias(dloss_dxout[i])
 
-        # print(self.dloss_dxin)
-        return self.dloss_dxin
+        return self.dloss_dxin.copy()

@@ -6,17 +6,17 @@ from kamo.neuron import NeuronType,NeuronKAN
 
 
 
-fn main() raises:
+def main() raises:
 
-    alias NUM_TRAINABLE_EDGE_PARAMS_BSPLINE = 8
-    alias PHI_CACHING = True
-    alias X_BOUNDS = SD2(-1,1)
-    alias SEED = 444
+    comptime NUM_TRAINABLE_EDGE_PARAMS_BSPLINE = 8
+    comptime PHI_CACHING = True
+    comptime X_BOUNDS = SD2(-1,1)
+    comptime SEED = 444
 
     ## training  parameter
     var n_max_iter_train = 5000
-    var loss_tolerance = 0.005
-    var learning_rate_kan = 0.01
+    var loss_tolerance:SD = 0.005
+    var learning_rate_kan:SD = 0.01
     
     var num_pix = 28*28
     var num_rows = 60
@@ -33,9 +33,9 @@ fn main() raises:
 
     for i in range(num_rows):
         var data = lines[i+1].split(",")
-        y_train[i,0] = Int(data[0])
+        y_train[i,0] = SD(atof(String(data[0])))
         for j in range(num_pix):
-            x_train[i,j] = Int(data[j+1])
+            x_train[i,j] = SD(atof(String(data[j+1])))
          
     var kan1 = FeedForward
         [
@@ -44,7 +44,7 @@ fn main() raises:
             PHI_CACHING
         ]
         (
-            List[Int](num_pix, 64, 10),
+            [num_pix, 64, 10],
             num_trainable_edge_params=NUM_TRAINABLE_EDGE_PARAMS_BSPLINE,
             learning_rate=learning_rate_kan,
             weights_range=SD2(-1, 1),

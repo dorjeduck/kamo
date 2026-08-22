@@ -1,4 +1,5 @@
 from kamo import MN, MM, MV, SD, SD2
+from . import LossFunction
 
 
 struct SquaredLoss(LossFunction):
@@ -8,7 +9,7 @@ struct SquaredLoss(LossFunction):
     var loss: SD
     var y_train: MV
 
-    fn __init__(out self, n_in: Int):
+    def __init__(out self, n_in: Int):
         self.n_in = n_in
 
         self.y = MV(0)
@@ -16,22 +17,22 @@ struct SquaredLoss(LossFunction):
         self.loss = 0
         self.y_train = MV(0)
 
-    fn __call__(mut self, y: MV, y_train: MV) -> SD:
-        self.y = y
-        self.y_train = y_train
+    def __call__(mut self, y: MV, y_train: MV) -> SD:
+        self.y = y.copy()
+        self.y_train = y_train.copy()
         self.calc_loss()
         self.calc_dloss_dy()
 
         return self.loss
 
-    fn get_loss(self) -> SD:
+    def get_loss(self) -> SD:
         return self.loss
 
-    fn get_dloss_dy(self) -> MV:
-        return self.dloss_dy
+    def get_dloss_dy(self) -> MV:
+        return self.dloss_dy.copy()
 
-    fn calc_loss(mut self):
+    def calc_loss(mut self):
         self.loss = MN.mean(self.y - self.y_train)
 
-    fn calc_dloss_dy(mut self):
+    def calc_dloss_dy(mut self):
         self.dloss_dy = 2 * (self.y - self.y_train) / SD(self.y.size)

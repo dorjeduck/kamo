@@ -1,26 +1,35 @@
-fn format_float(f: Float32, digits: Int = 2) -> String:
+def format_float(f: Float32, digits: Int = 2) -> String:
     if f == 0:
         return "0"
-    var ff = String(Int(f * 10**digits))
-    var l = len(ff)
-    return ff[: l - digits] + "." + ff[l - digits :]
+    var sign = "-" if f < 0 else ""
+    var scale = 10**digits
+    var scaled = Int(abs(Float64(f)) * Float64(scale) + 0.5)
+    var whole = scaled // scale
+    var frac = scaled % scale
+
+    var frac_str = String(frac)
+    var pad = String("")
+    for _ in range(digits - frac_str.byte_length()):
+        pad += "0"
+
+    return sign + String(whole) + "." + pad + frac_str
 
 
-fn mult_string(s: String, mul: Int) -> String:
+def mult_string(s: String, mul: Int) -> String:
     var res: String = s
     for _ in range(mul - 1):
-        res += String(s)
+        res += s
     return res
 
 
-fn int_to_padded_string(n: Int, width: Int, pad_str: String = " ") -> String:
+def int_to_padded_string(n: Int, width: Int, pad_str: String = " ") -> String:
     var res: String = ""
-    for _ in range(width - len(String(n))):
+    for _ in range(width - String(n).byte_length()):
         res += pad_str
     return res + String(n)
 
 
-fn format_seconds(seconds: Int) -> String:
+def format_seconds(seconds: Int) -> String:
     var hours = seconds // 3600
     var minutes = (seconds % 3600) // 60
     var secs = seconds % 60

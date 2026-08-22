@@ -1,404 +1,484 @@
-from algorithm import vectorize
-from algorithm.functional import elementwise
-from math import log, tanh, sin, cos, exp, trunc, align_down
-from memory import memcpy, UnsafePointer
-from random import rand
-from utils.numerics import isnan
+from std.algorithm import vectorize
+from std.math import isnan
+from std.math import log as _log_impl, tanh as _tanh_impl
+from std.math import sin as _sin_impl, cos as _cos_impl, exp as _exp_impl
+from std.memory import unsafe_memcpy
+from std.random import rand
 
-alias PI = 3.141592653589793
+from . import MoMatrix, MoVector
+
+comptime PI = 3.141592653589793
+comptime eps = 1e-12
 
 
-fn format_float[dtype: DType](f: Scalar[dtype], digits: Int = 2) -> String:
-    if abs(f - 0) < eps:
+def format_float[dtype: DType](f: Scalar[dtype], digits: Int = 2) -> String:
+    var v = Float64(f)
+    if abs(v) < eps:
         return "0"
-    var sign = "-" if f < 0 else ""
-    var ff = String(Int(round(abs(f * 10**digits))))
-    var l = len(ff)
-    var pd = ff[: l - digits] if abs(l - digits) > 0 else "0"
-    return sign + pd + "." + ff[l - digits :]
+    var sign = "-" if v < 0 else ""
+    var scale = Float64(10**digits)
+    var scaled = Int(abs(v) * scale + 0.5)
+    var whole = scaled // Int(scale)
+    var frac = scaled % Int(scale)
+
+    var frac_str = String(frac)
+    var pad = String("")
+    for _ in range(digits - frac_str.byte_length()):
+        pad += "0"
+
+    return sign + String(whole) + "." + pad + frac_str
 
 
-fn add[
+def _sin[dtype: DType, width: Int](x: SIMD[dtype, width]) -> SIMD[dtype, width]
+    where dtype.is_floating_point():
+    return _sin_impl(x)
+
+
+def _cos[dtype: DType, width: Int](x: SIMD[dtype, width]) -> SIMD[dtype, width]
+    where dtype.is_floating_point():
+    return _cos_impl(x)
+
+
+def _log[dtype: DType, width: Int](x: SIMD[dtype, width]) -> SIMD[dtype, width]
+    where dtype.is_floating_point():
+    return _log_impl(x)
+
+
+def _exp[dtype: DType, width: Int](x: SIMD[dtype, width]) -> SIMD[dtype, width]
+    where dtype.is_floating_point():
+    return _exp_impl(x)
+
+
+def _tanh[dtype: DType, width: Int](x: SIMD[dtype, width]) -> SIMD[dtype, width]
+    where dtype.is_floating_point():
+    return _tanh_impl(x)
+
+
+def add[
     dtype: DType, width: Int
 ](x1: SIMD[dtype, width], x2: SIMD[dtype, width]) -> SIMD[dtype, width]:
     return x1 + x2
 
 
-fn sub[
+def sub[
     dtype: DType, width: Int
 ](x1: SIMD[dtype, width], x2: SIMD[dtype, width]) -> SIMD[dtype, width]:
     return x1 - x2
 
 
-fn mul[
+def mul[
     dtype: DType, width: Int
 ](x1: SIMD[dtype, width], x2: SIMD[dtype, width]) -> SIMD[dtype, width]:
     return x1 * x2
 
 
-fn div[
+def div[
     dtype: DType, width: Int
 ](x1: SIMD[dtype, width], x2: SIMD[dtype, width]) -> SIMD[dtype, width]:
     return x1 / x2
 
 
-struct MoNum[dtype: DType, simd_width: Int]:
+struct MoNum[dtype: DType, simd_width: Int]
+    where dtype.is_floating_point():
     @staticmethod
-    fn split(
+    def split(
         s: String, sep: String, maxsplit: Int = -1
-    ) raises -> MoVector[dtype, simd_width]:
+    ) raises -> MoVector[Self.dtype, Self.simd_width]:
         var str_list = s.split(sep, maxsplit)
 
-        var res = MoVector[dtype, simd_width](len(str_list))
+        var res = MoVector[Self.dtype, Self.simd_width](len(str_list))
 
         for i in range(len(str_list)):
-            res[i] = atof(str_list[i]).cast[dtype]()
+            res[i] = atof(String(str_list[i])).cast[Self.dtype]()
 
-        return res
+        return res^
 
     @staticmethod
-    fn nantozero(mv: MoVector[dtype, simd_width]):
+    def nantozero(mv: MoVector[Self.dtype, Self.simd_width]):
         for i in range(mv.size):
-            if isnan(mv._vec_ptr[i]):
-                mv._vec_ptr[i] = 0
+            if isnan(mv._vec_ptr[unsafe_offset=i]):
+                mv._vec_ptr[unsafe_offset=i] = 0
 
     @staticmethod
-    fn nantozero(mm: MoMatrix[dtype, simd_width]):
+    def nantozero(mm: MoMatrix[Self.dtype, Self.simd_width]):
         for i in range(mm.rows * mm.cols):
-            if isnan(mm._mat_ptr[i]):
-                mm._mat_ptr[i] = 0
+            if isnan(mm._mat_ptr[unsafe_offset=i]):
+                mm._mat_ptr[unsafe_offset=i] = 0
 
     @staticmethod
-    fn inplace_copy(
-        target: MoVector[dtype, simd_width], source: MoVector[dtype, simd_width]
+    def inplace_copy(
+        target: MoVector[Self.dtype, Self.simd_width],
+        source: MoVector[Self.dtype, Self.simd_width],
     ):
-        memcpy(target._vec_ptr, source._vec_ptr, source.size)
+        unsafe_memcpy(
+            dest=target._vec_ptr, src=source._vec_ptr, count=source.size
+        )
 
     @staticmethod
-    fn inplace_copy(
-        target: MoMatrix[dtype, simd_width], source: MoMatrix[dtype, simd_width]
+    def inplace_copy(
+        target: MoMatrix[Self.dtype, Self.simd_width],
+        source: MoMatrix[Self.dtype, Self.simd_width],
     ):
-        memcpy(target._mat_ptr, source._mat_ptr, source.cols * source.rows)
+        unsafe_memcpy(
+            dest=target._mat_ptr,
+            src=source._mat_ptr,
+            count=source.cols * source.rows,
+        )
 
     @staticmethod
-    fn minmax(
-        mv: MoVector[dtype, simd_width]
-    ) -> (Scalar[dtype], Scalar[dtype]):
+    def minmax(
+        mv: MoVector[Self.dtype, Self.simd_width]
+    ) -> Tuple[Scalar[Self.dtype], Scalar[Self.dtype]]:
         return Self._minmax(mv._vec_ptr, mv.size)
 
     @staticmethod
-    fn minmax(
-        mm: MoMatrix[dtype, simd_width]
-    ) -> (Scalar[dtype], Scalar[dtype]):
+    def minmax(
+        mm: MoMatrix[Self.dtype, Self.simd_width]
+    ) -> Tuple[Scalar[Self.dtype], Scalar[Self.dtype]]:
         return Self._minmax(mm._mat_ptr, mm.rows * mm.cols)
 
     @staticmethod
-    fn sum(mv: MoVector[dtype, simd_width]) -> Scalar[dtype]:
-        var res: Scalar[dtype] = 0
+    def sum(mv: MoVector[Self.dtype, Self.simd_width]) -> Scalar[Self.dtype]:
+        var res: Scalar[Self.dtype] = 0
 
-        @parameter
-        fn _sum[width: Int](iv: Int):
-            res += mv._vec_ptr.load[width=width](iv).reduce_add()
+        def _sum[width: Int](iv: Int) {mut res, imm mv}:
+            res += mv._vec_ptr.unsafe_load[width=width](iv).reduce_add()
 
-        vectorize[_sum, simd_width](mv.size)
+        vectorize[Self.simd_width](mv.size, _sum)
         return res
 
     @staticmethod
-    fn sum(
-        mm: MoMatrix[dtype, simd_width], axis: Int
-    ) -> MoVector[dtype, simd_width]:
+    def sum(
+        mm: MoMatrix[Self.dtype, Self.simd_width], axis: Int
+    ) -> MoVector[Self.dtype, Self.simd_width]:
         if axis == 0:
             ##todo optimize
-            var res = MoVector[dtype, simd_width](mm.cols)
+            var res = MoVector[Self.dtype, Self.simd_width](mm.cols)
             for j in range(mm.cols):
                 for i in range(mm.rows):
                     res[j] += mm[i, j]
-            return res
+            return res^
         else:
-            var res = MoVector[dtype, simd_width](mm.rows)
+            var res = MoVector[Self.dtype, Self.simd_width](mm.rows)
             for i in range(mm.rows):
 
-                @parameter
-                fn _sum_row[width: Int](iv: Int):
+                def _sum_row[width: Int](iv: Int) {imm res, imm mm, imm i}:
                     res[i] += mm.load[width](i, iv).reduce_add()
 
-                vectorize[_sum_row, simd_width](mm.cols)
-            return res
+                vectorize[Self.simd_width](mm.cols, _sum_row)
+            return res^
 
     @staticmethod
-    fn mean(mv: MoVector[dtype, simd_width]) -> Scalar[dtype]:
-        return Self.sum(Self.pow(mv) / (Scalar[dtype](mv.size)))
+    def mean(mv: MoVector[Self.dtype, Self.simd_width]) -> Scalar[Self.dtype]:
+        return Self.sum(Self.pow(mv) / (Scalar[Self.dtype](mv.size)))
 
     @staticmethod
-    fn sin(mv: MoVector[dtype, simd_width]) -> MoVector[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_1[sin](mv)
+    def sin(
+        mv: MoVector[Self.dtype, Self.simd_width]
+    ) -> MoVector[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_1[_sin](mv)
 
     @staticmethod
-    fn cos(mv: MoVector[dtype, simd_width]) -> MoVector[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_1[cos](mv)
+    def cos(
+        mv: MoVector[Self.dtype, Self.simd_width]
+    ) -> MoVector[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_1[_cos](mv)
 
     @staticmethod
-    fn log(mv: MoVector[dtype, simd_width]) -> MoVector[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_1[log](mv)
+    def log(
+        mv: MoVector[Self.dtype, Self.simd_width]
+    ) -> MoVector[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_1[_log](mv)
 
     @staticmethod
-    fn sin(mm: MoMatrix[dtype, simd_width]) -> MoMatrix[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_1[sin](mm)
+    def sin(
+        mm: MoMatrix[Self.dtype, Self.simd_width]
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_1[_sin](mm)
 
     @staticmethod
-    fn cos(mm: MoMatrix[dtype, simd_width]) -> MoMatrix[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_1[cos](mm)
+    def cos(
+        mm: MoMatrix[Self.dtype, Self.simd_width]
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_1[_cos](mm)
 
     @staticmethod
-    fn log(mm: MoMatrix[dtype, simd_width]) -> MoMatrix[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_1[log](mm)
+    def log(
+        mm: MoMatrix[Self.dtype, Self.simd_width]
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_1[_log](mm)
 
     @staticmethod
-    fn exp(ms: Scalar[dtype]) -> Scalar[dtype]:
-        return exp(ms)
+    def exp(ms: Scalar[Self.dtype]) -> Scalar[Self.dtype]:
+        return _exp_impl(ms)
 
     @staticmethod
-    fn exp(mv: MoVector[dtype, simd_width]) -> MoVector[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_1[exp](mv)
+    def exp(
+        mv: MoVector[Self.dtype, Self.simd_width]
+    ) -> MoVector[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_1[_exp](mv)
 
     @staticmethod
-    fn exp(mm: MoMatrix[dtype, simd_width]) -> MoMatrix[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_1[exp](mm)
+    def exp(
+        mm: MoMatrix[Self.dtype, Self.simd_width]
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_1[_exp](mm)
 
     @staticmethod
-    fn tanh(ms: Scalar[dtype]) -> Scalar[dtype]:
-        return tanh(ms)
+    def tanh(ms: Scalar[Self.dtype]) -> Scalar[Self.dtype]:
+        return _tanh_impl(ms)
 
     @staticmethod
-    fn tanh(mv: MoVector[dtype, simd_width]) -> MoVector[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_1[tanh](mv)
+    def tanh(
+        mv: MoVector[Self.dtype, Self.simd_width]
+    ) -> MoVector[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_1[_tanh](mv)
 
     @staticmethod
-    fn pow(ms: Scalar[dtype], p: Scalar[dtype] = 2) -> Scalar[dtype]:
-        return pow(ms, p)
+    def pow(
+        ms: Scalar[Self.dtype], p: Scalar[Self.dtype] = 2
+    ) -> Scalar[Self.dtype]:
+        return ms**p
 
     @staticmethod
-    fn pow(
-        mv: MoVector[dtype, simd_width], p: Scalar[dtype] = 2
-    ) -> MoVector[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_pow(mv, p)
+    def pow(
+        mv: MoVector[Self.dtype, Self.simd_width],
+        p: Scalar[Self.dtype] = 2,
+    ) -> MoVector[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_pow(mv, p)
 
     @staticmethod
-    fn pow(
-        mm: MoMatrix[dtype, simd_width], p: Scalar[dtype] = 2
-    ) -> MoMatrix[dtype, simd_width]:
-        return MoNum[dtype, simd_width]._elemwise_func_pow(mm, p)
+    def pow(
+        mm: MoMatrix[Self.dtype, Self.simd_width],
+        p: Scalar[Self.dtype] = 2,
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_pow(mm, p)
 
     @staticmethod
-    fn linspace(
-        start: Scalar[dtype], stop: Scalar[dtype], size: Int
-    ) -> MoVector[dtype, simd_width]:
-        var res = MoVector[dtype, simd_width](size)
-        var step = (stop - start) / (size - 1)
+    def linspace(
+        start: Scalar[Self.dtype], stop: Scalar[Self.dtype], size: Int
+    ) -> MoVector[Self.dtype, Self.simd_width]:
+        var res = MoVector[Self.dtype, Self.simd_width](size)
+        var step = (stop - start) / Scalar[Self.dtype](size - 1)
 
         for i in range(size - 1):
-            res[i] = start + i * step
+            res[i] = start + Scalar[Self.dtype](i) * step
         res[size - 1] = stop
 
-        return res
+        return res^
 
     @staticmethod
-    fn linspace(
-        start: Scalar[dtype], stop: Scalar[dtype], rows: Int, cols: Int
-    ) -> MoMatrix[dtype, simd_width]:
-        var res = MoMatrix[dtype, simd_width](rows, cols)
+    def linspace(
+        start: Scalar[Self.dtype],
+        stop: Scalar[Self.dtype],
+        rows: Int,
+        cols: Int,
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        var res = MoMatrix[Self.dtype, Self.simd_width](rows, cols)
 
         var size = rows * cols
-        var step: Scalar[dtype] = (stop - start) / (size - 1)
+        var step: Scalar[Self.dtype] = (stop - start) / Scalar[Self.dtype](size - 1)
 
         for i in range(size - 1):
-            res[i] = start + i * step
+            res[i] = start + Scalar[Self.dtype](i) * step
         res[size - 1] = stop
 
-        return res
+        return res^
 
     @staticmethod
-    fn linspace2D(
-        start: Scalar[dtype],
-        stop: Scalar[dtype],
+    def linspace2D(
+        start: Scalar[Self.dtype],
+        stop: Scalar[Self.dtype],
         rows: Int,
         cols: Int,
         axis: Int = 0,
-    ) -> MoMatrix[dtype, simd_width]:
-        var res = MoMatrix[dtype, simd_width](rows, cols)
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        var res = MoMatrix[Self.dtype, Self.simd_width](rows, cols)
 
         if axis == 0:
-            var step = (stop - start) / (cols - 1)
+            var step = (stop - start) / Scalar[Self.dtype](cols - 1)
 
             for i in range(rows):
                 for j in range(cols - 1):
-                    res[i, j] = start + j * step
+                    res[i, j] = start + Scalar[Self.dtype](j) * step
                 res[i, cols - 1] = stop
 
         else:
-            var step = (stop - start) / (rows - 1)
+            var step = (stop - start) / Scalar[Self.dtype](rows - 1)
 
             for j in range(cols):
                 for i in range(rows - 1):
-                    res[i, j] = start + i * step
+                    res[i, j] = start + Scalar[Self.dtype](i) * step
                 res[rows - 1, j] = stop
 
-        return res
+        return res^
 
     @staticmethod
-    fn meshgrid(
-        mv1: MoVector[dtype, simd_width], mv2: MoVector[dtype, simd_width]
-    ) -> (MoMatrix[dtype, simd_width], MoMatrix[dtype, simd_width]):
-        var res1 = MoMatrix[dtype, simd_width](mv2.size, mv1.size)
-        var res2 = MoMatrix[dtype, simd_width](mv2.size, mv1.size)
+    def meshgrid(
+        mv1: MoVector[Self.dtype, Self.simd_width],
+        mv2: MoVector[Self.dtype, Self.simd_width],
+    ) -> Tuple[
+        MoMatrix[Self.dtype, Self.simd_width],
+        MoMatrix[Self.dtype, Self.simd_width],
+    ]:
+        var res1 = MoMatrix[Self.dtype, Self.simd_width](mv2.size, mv1.size)
+        var res2 = MoMatrix[Self.dtype, Self.simd_width](mv2.size, mv1.size)
 
         for i in range(mv2.size):
             res1.insert_row(i, mv1)
-            res2.insert_row(i, (MoVector[dtype, simd_width](mv1.size, mv2[i])))
+            res2.insert_row(
+                i, MoVector[Self.dtype, Self.simd_width](mv1.size, mv2[i])
+            )
 
-        return res1, res2
+        return res1^, res2^
 
     @staticmethod
-    fn arange(
+    def arange(
         start: Int, stop: Int, step: Int = 1
-    ) -> MoVector[dtype, simd_width]:
-        var n = (stop - start - 1) // step
-        var res = MoVector[dtype, simd_width](n)
+    ) -> MoVector[Self.dtype, Self.simd_width]:
+        var n = (stop - start + step - 1) // step
+        var res = MoVector[Self.dtype, Self.simd_width](n)
         for i in range(n):
-            res[i] = start + i
-        return res
+            res[i] = Scalar[Self.dtype](start + i * step)
+        return res^
 
     @staticmethod
-    fn diag(mv: MoVector[dtype, simd_width]) -> MoMatrix[dtype, simd_width]:
-        var res = MoMatrix[dtype, simd_width](mv.size, mv.size)
+    def diag(
+        mv: MoVector[Self.dtype, Self.simd_width]
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        var res = MoMatrix[Self.dtype, Self.simd_width](mv.size, mv.size)
         for i in range(mv.size):
             res[i, i] = mv[i]
-        return res
+        return res^
 
     @staticmethod
-    fn _elemwise_scalar_math[
-        func: fn[dtype: DType, width: Int] (
+    def _elemwise_scalar_math[
+        func: def[dtype: DType, width: Int] (
             SIMD[dtype, width], SIMD[dtype, width]
-        ) -> SIMD[dtype, width]
-    ](mm: MoMatrix[dtype, simd_width], s: Scalar[dtype]) -> MoMatrix[
-        dtype, simd_width
-    ]:
-        var new_mat = MoMatrix[dtype, simd_width](mm.rows, mm.cols)
+        ) thin -> SIMD[dtype, width]
+    ](
+        mm: MoMatrix[Self.dtype, Self.simd_width], s: Scalar[Self.dtype]
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        var new_mat = MoMatrix[Self.dtype, Self.simd_width](mm.rows, mm.cols)
 
-        @parameter
-        fn elemwise_vectorize[width: Int](iv: Int) -> None:
-            new_mat._mat_ptr.store[width=width](
+        def elemwise_vectorize[width: Int](iv: Int) {imm mm, imm s, imm new_mat}:
+            new_mat._mat_ptr.unsafe_store[width=width](
                 iv,
-                func[dtype, width](
-                    mm._mat_ptr.load[width=width](iv),
-                    SIMD[dtype, width](s),
+                func[Self.dtype, width](
+                    mm._mat_ptr.unsafe_load[width=width](iv),
+                    SIMD[Self.dtype, width](s),
                 ),
             )
 
-        vectorize[elemwise_vectorize, simd_width](mm.rows * mm.cols)
+        vectorize[Self.simd_width](mm.rows * mm.cols, elemwise_vectorize)
 
-        return new_mat
+        return new_mat^
 
     @staticmethod
     @always_inline
-    fn _elemwise_matrix_matrix[
-        func: fn[dtype: DType, width: Int] (
+    def _elemwise_matrix_matrix[
+        func: def[dtype: DType, width: Int] (
             SIMD[dtype, width], SIMD[dtype, width]
-        ) -> SIMD[dtype, width]
+        ) thin -> SIMD[dtype, width]
     ](
-        mm: MoMatrix[dtype, simd_width], mat: MoMatrix[dtype, simd_width]
-    ) -> MoMatrix[dtype, simd_width]:
-        var new_mat = MoMatrix[dtype, simd_width](mm.rows, mm.cols)
+        mm: MoMatrix[Self.dtype, Self.simd_width],
+        mat: MoMatrix[Self.dtype, Self.simd_width],
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        var new_mat = MoMatrix[Self.dtype, Self.simd_width](mm.rows, mm.cols)
 
-        @parameter
-        fn matrix_matrix_vectorize[width: Int](iv: Int) -> None:
-            new_mat._mat_ptr.store[width=width](
+        def matrix_matrix_vectorize[width: Int](iv: Int) {imm mm, imm mat, imm new_mat}:
+            new_mat._mat_ptr.unsafe_store[width=width](
                 iv,
-                func[dtype, width](
-                    mm._mat_ptr.load[width=width](iv),
-                    mat._mat_ptr.load[width=width](iv),
+                func[Self.dtype, width](
+                    mm._mat_ptr.unsafe_load[width=width](iv),
+                    mat._mat_ptr.unsafe_load[width=width](iv),
                 ),
             )
 
-        vectorize[matrix_matrix_vectorize, simd_width](len(mm))
-        return new_mat
+        vectorize[Self.simd_width](len(mm), matrix_matrix_vectorize)
+        return new_mat^
 
     @staticmethod
-    fn _elemwise_func_1[
-        func: fn[dtype: DType, width: Int] (SIMD[dtype, width]) -> SIMD[
+    def _elemwise_func_1[
+        func: def[dtype: DType, width: Int] (SIMD[dtype, width]) thin -> SIMD[
             dtype, width
         ]
-    ](mv: MoVector[dtype, simd_width]) -> MoVector[dtype, simd_width]:
-        var new_vec = MoVector[dtype, simd_width](mv.size)
+    ](
+        mv: MoVector[Self.dtype, Self.simd_width]
+    ) -> MoVector[Self.dtype, Self.simd_width]:
+        var new_vec = MoVector[Self.dtype, Self.simd_width](mv.size)
 
-        @parameter
-        fn _fun[width: Int](iv: Int) -> None:
-            new_vec._vec_ptr.store[width=width](
-                iv, func(mv._vec_ptr.load[width=width](iv))
+        def _fun[width: Int](iv: Int) {imm mv, imm new_vec}:
+            new_vec._vec_ptr.unsafe_store[width=width](
+                iv, func[Self.dtype, width](mv._vec_ptr.unsafe_load[width=width](iv))
             )
 
-        vectorize[_fun, simd_width](mv.size)
-        return new_vec
+        vectorize[Self.simd_width](mv.size, _fun)
+        return new_vec^
 
     @staticmethod
-    fn _elemwise_func_1[
-        func: fn[dtype: DType, width: Int] (SIMD[dtype, width]) -> SIMD[
+    def _elemwise_func_1[
+        func: def[dtype: DType, width: Int] (SIMD[dtype, width]) thin -> SIMD[
             dtype, width
         ]
-    ](mm: MoMatrix[dtype, simd_width]) -> MoMatrix[dtype, simd_width]:
-        var new_mat = MoMatrix[dtype, simd_width](mm.rows, mm.cols)
+    ](
+        mm: MoMatrix[Self.dtype, Self.simd_width]
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        var new_mat = MoMatrix[Self.dtype, Self.simd_width](mm.rows, mm.cols)
 
-        @parameter
-        fn _fun[width: Int](iv: Int) -> None:
-            new_mat._mat_ptr.store[width=width](
-                iv, func(mm._mat_ptr.load[width=width](iv))
+        def _fun[width: Int](iv: Int) {imm mm, imm new_mat}:
+            new_mat._mat_ptr.unsafe_store[width=width](
+                iv, func[Self.dtype, width](mm._mat_ptr.unsafe_load[width=width](iv))
             )
 
-        vectorize[_fun, simd_width](mm.rows * mm.cols)
-        return new_mat
+        vectorize[Self.simd_width](mm.rows * mm.cols, _fun)
+        return new_mat^
 
     @staticmethod
-    fn _elemwise_func_pow(
-        mv: MoVector[dtype, simd_width], p: Scalar[dtype]
-    ) -> MoVector[dtype, simd_width]:
-        var new_vec = MoVector[dtype, simd_width](mv.size)
+    def _elemwise_func_pow(
+        mv: MoVector[Self.dtype, Self.simd_width], p: Scalar[Self.dtype]
+    ) -> MoVector[Self.dtype, Self.simd_width]:
+        var new_vec = MoVector[Self.dtype, Self.simd_width](mv.size)
 
-        @parameter
-        fn _fun[width: Int](iv: Int) -> None:
-            new_vec._vec_ptr.store[width=width](
+        def _fun[width: Int](iv: Int) {imm mv, imm p, imm new_vec}:
+            new_vec._vec_ptr.unsafe_store[width=width](
                 iv,
-                pow(mv._vec_ptr.load[width=width](iv), SIMD[dtype, width](p)),
+                mv._vec_ptr.unsafe_load[width=width](iv)
+                ** SIMD[Self.dtype, width](p),
             )
 
-        vectorize[_fun, simd_width](len(mv))
-        return new_vec
+        vectorize[Self.simd_width](len(mv), _fun)
+        return new_vec^
 
     @staticmethod
-    fn _elemwise_func_pow(
-        mm: MoMatrix[dtype, simd_width], p: Scalar[dtype]
-    ) -> MoMatrix[dtype, simd_width]:
-        var new_mat = MoMatrix[dtype, simd_width](mm.rows, mm.cols)
+    def _elemwise_func_pow(
+        mm: MoMatrix[Self.dtype, Self.simd_width], p: Scalar[Self.dtype]
+    ) -> MoMatrix[Self.dtype, Self.simd_width]:
+        var new_mat = MoMatrix[Self.dtype, Self.simd_width](mm.rows, mm.cols)
 
-        @parameter
-        fn _fun[width: Int](iv: Int) -> None:
-            new_mat._mat_ptr.store[width=width](
+        def _fun[width: Int](iv: Int) {imm mm, imm p, imm new_mat}:
+            new_mat._mat_ptr.unsafe_store[width=width](
                 iv,
-                pow(mm._mat_ptr.load[width=width](iv), SIMD[dtype, width](p)),
+                mm._mat_ptr.unsafe_load[width=width](iv)
+                ** SIMD[Self.dtype, width](p),
             )
 
-        vectorize[_fun, simd_width](len(mm))
-        return new_mat
+        vectorize[Self.simd_width](len(mm), _fun)
+        return new_mat^
 
     @staticmethod
-    fn _minmax(
-        ptr: UnsafePointer[Scalar[dtype]], size: Int
-    ) -> (Scalar[dtype], Scalar[dtype]):
-        var low: Scalar[dtype] = 1e1
-        var high: Scalar[dtype] = -1e12
+    def _minmax(
+        ptr: Pointer[Scalar[Self.dtype], MutUntrackedOrigin], size: Int
+    ) -> Tuple[Scalar[Self.dtype], Scalar[Self.dtype]]:
+        if size == 0:
+            return 0, 0
 
-        for i in range(size):
-            if ptr[i] < low:
-                low = ptr[i]
-            if ptr[i] > high:
-                high = ptr[i]
+        var low = ptr[unsafe_offset=0]
+        var high = ptr[unsafe_offset=0]
+
+        for i in range(1, size):
+            if ptr[unsafe_offset=i] < low:
+                low = ptr[unsafe_offset=i]
+            if ptr[unsafe_offset=i] > high:
+                high = ptr[unsafe_offset=i]
         return low, high

@@ -1,310 +1,315 @@
-import math
+from std.algorithm import vectorize
+from std.math import exp as _exp
+from std.memory import Layout, alloc, unsafe_memcpy, unsafe_memset_zero
+from std.python import Python, PythonObject
+from std.random import rand
 
-from algorithm import vectorize
-from memory import memcpy, memset_zero, UnsafePointer
-from python import Python, PythonObject
-from random import rand
-from sys.info import simdwidthof
+from . import MoNum
 
-from .mo_num import add, sub, mul, div
+from .mo_num import add, sub, mul, div, format_float
 
 
 struct MoVector[dtype: DType, simd_width: Int](
-    Copyable, Movable, Sized, Stringable
-):
-    var _vec_ptr: UnsafePointer[Scalar[dtype]]
+    Copyable, Movable, Sized, Writable
+) where dtype.is_floating_point():
+    var _vec_ptr: Pointer[Scalar[Self.dtype], MutUntrackedOrigin]
     var size: Int
 
-    fn __init__(out self, size: Int):
+    def __init__(out self, size: Int):
         self.size = size
-        self._vec_ptr = UnsafePointer[Scalar[dtype]].alloc(size)
-        memset_zero(self._vec_ptr, self.size)
+        self._vec_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=size)
+        ).unsafe_leak()
+        unsafe_memset_zero(self._vec_ptr, self.size)
 
-    fn __init__(out self, size: Int, val: Scalar[dtype]):
+    def __init__(out self, size: Int, val: Scalar[Self.dtype]):
         self.size = size
-        self._vec_ptr = UnsafePointer[Scalar[dtype]].alloc(size)
+        self._vec_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=size)
+        ).unsafe_leak()
 
-        @parameter
-        fn _set_val[width: Int](iv: Int) -> None:
-            self._vec_ptr.store[width=width](iv, val)
+        def _set_val[width: Int](iv: Int) {imm self, imm val}:
+            self._vec_ptr.unsafe_store[width=width](iv, val)
 
-        vectorize[_set_val, simd_width](self.size)
+        vectorize[Self.simd_width](self.size, _set_val)
 
-    fn __init__(out self, size: Int, *data: Scalar[dtype]):
+    def __init__(out self, size: Int, *data: Scalar[Self.dtype]):
         self.size = size
-        self._vec_ptr = UnsafePointer[Scalar[dtype]].alloc(self.size)
+        self._vec_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=self.size)
+        ).unsafe_leak()
         for i in range(self.size):
-            self._vec_ptr[i] = data[i]
+            self._vec_ptr[unsafe_offset=i] = data[i]
 
-    fn __init__(out self, size: Int, ptr: UnsafePointer[Scalar[dtype]]):
+    def __init__(
+        out self,
+        size: Int,
+        ptr: Pointer[Scalar[Self.dtype], MutUntrackedOrigin],
+    ):
         self.size = size
         self._vec_ptr = ptr
 
-    fn __init__(out self, list: List[Scalar[dtype]]):
+    def __init__(out self, list: List[Scalar[Self.dtype]]):
         self.size = len(list)
-        self._vec_ptr = UnsafePointer[Scalar[dtype]].alloc(self.size)
+        self._vec_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=self.size)
+        ).unsafe_leak()
         for i in range(self.size):
-            self._vec_ptr[i] = list[i]
+            self._vec_ptr[unsafe_offset=i] = list[i]
 
-    fn __copyinit__(out self, other: Self):
-        self.size = other.size
-        self._vec_ptr = UnsafePointer[Scalar[dtype]].alloc(self.size)
-        memcpy(self._vec_ptr, other._vec_ptr, self.size)
+    def __init__(out self, *, copy: Self):
+        self.size = copy.size
+        self._vec_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=self.size)
+        ).unsafe_leak()
+        unsafe_memcpy(dest=self._vec_ptr, src=copy._vec_ptr, count=self.size)
 
-    fn __moveinit__(out self, owned existing: Self):
-        self._vec_ptr = existing._vec_ptr
-        self.size = existing.size
+    def __init__(out self, *, deinit move: Self):
+        self._vec_ptr = move._vec_ptr
+        self.size = move.size
 
-    fn __del__(owned self):
-        self._vec_ptr.free()
-
-    @always_inline
-    fn __setitem__(self, idx: Int, val: Scalar[dtype]):
-        self._vec_ptr.store[width=1](idx, val)
+    def __deinit__(deinit self):
+        self._vec_ptr.unsafe_free()
 
     @always_inline
-    fn __getitem__(self, idx: Int) -> SIMD[dtype, 1]:
-        return self._vec_ptr.load(idx)
+    def __setitem__(self, idx: Int, val: Scalar[Self.dtype]):
+        self._vec_ptr.unsafe_store[width=1](idx, val)
 
     @always_inline
-    fn __mul__(self, val: Scalar[dtype]) -> Self:
+    def __getitem__(self, idx: Int) -> SIMD[Self.dtype, 1]:
+        return self._vec_ptr.unsafe_load(idx)
+
+    @always_inline
+    def __mul__(self, val: Scalar[Self.dtype]) -> Self:
         return self._elemwise_scalar_math[mul](val)
 
     @always_inline
-    fn __mul__(self, vec: Self) -> Self:
+    def __mul__(self, vec: Self) -> Self:
         return self._elemwise_vec_vec[mul](vec)
 
     @always_inline
-    fn __add__(self, vec: Self) -> Self:
+    def __add__(self, vec: Self) -> Self:
         return self._elemwise_vec_vec[add](vec)
 
     @always_inline
-    fn __add__(self, val: Scalar[dtype]) -> Self:
+    def __add__(self, val: Scalar[Self.dtype]) -> Self:
         return self._elemwise_scalar_math[add](val)
 
     @always_inline
-    fn __sub__(self, vec: Self) -> Self:
+    def __sub__(self, vec: Self) -> Self:
         return self._elemwise_vec_vec[sub](vec)
 
     @always_inline
-    fn __sub__(self, val: Scalar[dtype]) -> Self:
+    def __sub__(self, val: Scalar[Self.dtype]) -> Self:
         return self._elemwise_scalar_math[sub](val)
 
     @always_inline
-    fn __iadd__(self, other: Self):
-        @parameter
-        fn tensor_tensor_vectorize[simd_width: Int](idx: Int) -> None:
-            self._vec_ptr.store[width=simd_width](
+    def __iadd__(self, other: Self):
+        def tensor_tensor_vectorize[
+            width: Int
+        ](idx: Int) {imm self, imm other}:
+            self._vec_ptr.unsafe_store[width=width](
                 idx,
-                self._vec_ptr.load[width=simd_width](idx)
-                + other._vec_ptr.load[width=simd_width](idx),
+                self._vec_ptr.unsafe_load[width=width](idx)
+                + other._vec_ptr.unsafe_load[width=width](idx),
             )
 
-        vectorize[tensor_tensor_vectorize, simd_width](len(self))
+        vectorize[Self.simd_width](len(self), tensor_tensor_vectorize)
 
     @always_inline
-    fn __isub__(self, other: Self):
-        return self.__iadd__(-other)
+    def __isub__(self, other: Self):
+        self.__iadd__(-other)
 
-    fn __radd__(self, val: Scalar[dtype]) -> Self:
+    def __radd__(self, val: Scalar[Self.dtype]) -> Self:
         return self.__add__(val)
 
-    fn __rsub__(self, val: Scalar[dtype]) -> Self:
+    def __rsub__(self, val: Scalar[Self.dtype]) -> Self:
         return (-self).__add__(val)
 
-    fn __rmul__(self, val: Scalar[dtype]) -> Self:
+    def __rmul__(self, val: Scalar[Self.dtype]) -> Self:
         return self.__mul__(val)
 
-    fn __matmul__(self, vec: Self) -> Scalar[dtype]:
-        return MoNum[dtype, simd_width].sum(self * vec)
+    def __matmul__(self, vec: Self) -> Scalar[Self.dtype]:
+        return MoNum[Self.dtype, Self.simd_width].sum(self * vec)
 
     @always_inline
-    fn __truediv__(self, s: Scalar[dtype]) -> Self:
+    def __truediv__(self, s: Scalar[Self.dtype]) -> Self:
         return self._elemwise_scalar_math[div](s)
 
     @always_inline
-    fn __truediv__(self, vec: Self) -> Self:
+    def __truediv__(self, vec: Self) -> Self:
         return self._elemwise_vec_vec[div](vec)
 
     @always_inline
-    fn __itruediv__(self, s: Scalar[dtype]):
-        alias simd_width = self.simd_width
-
-        @parameter
-        fn elemwise_vectorize[simd_width: Int](idx: Int) -> None:
-            self._vec_ptr.store[width=simd_width](
+    def __itruediv__(self, s: Scalar[Self.dtype]):
+        def elemwise_vectorize[width: Int](idx: Int) {imm self, imm s}:
+            self._vec_ptr.unsafe_store[width=width](
                 idx,
                 div(
-                    self._vec_ptr.load[width=simd_width](idx),
-                    SIMD[dtype, simd_width](s),
+                    self._vec_ptr.unsafe_load[width=width](idx),
+                    SIMD[Self.dtype, width](s),
                 ),
             )
 
-        vectorize[elemwise_vectorize, simd_width](len(self))
+        vectorize[Self.simd_width](len(self), elemwise_vectorize)
 
     @always_inline
-    fn __neg__(self) -> Self:
+    def __neg__(self) -> Self:
         return self._elemwise_scalar_math[mul](-1)
 
     @always_inline
-    fn __pow__(self, p: Int) -> Self:
+    def __pow__(self, p: Int) -> Self:
         return self._elemwise_pow(p)
 
     @always_inline
-    fn __eq__(self, val: Int) -> Self:
-        alias simd_width = self.simd_width
+    def __eq__(self, val: Int) -> Self:
         var bool_float_array = Self(len(self))
 
-        @parameter
-        fn elemwise_vectorize[simd_width: Int](idx: Int) -> None:
-            var iters = SIMD[dtype, simd_width](0)
-            bool_float_array._vec_ptr.store[width=simd_width](
+        def elemwise_vectorize[
+            width: Int
+        ](idx: Int) {imm self, imm val, imm bool_float_array}:
+            var iters = SIMD[Self.dtype, width](0)
+            bool_float_array._vec_ptr.unsafe_store[width=width](
                 idx,
-                (self._vec_ptr.load[width=simd_width](idx) == val).select(
-                    iters + 1, iters
-                ),
+                self._vec_ptr.unsafe_load[width=width](idx)
+                .eq(SIMD[Self.dtype, width](val))
+                .select(iters + 1, iters),
             )
 
-        vectorize[elemwise_vectorize, self.simd_width](len(self))
-        return bool_float_array
+        vectorize[Self.simd_width](len(self), elemwise_vectorize)
+        return bool_float_array^
 
     @always_inline
-    fn exp(self) -> Self:
+    def exp(self) -> Self:
         return self._elemwise_exp()
 
     @always_inline
-    fn __len__(self) -> Int:
+    def __len__(self) -> Int:
         return self.size
 
-    @always_inline
-    fn __str__(self) -> String:
-        var printStr: String = "["
+    def write_to(self, mut writer: Some[Writer]):
+        writer.write("[")
         for i in range(self.size):
             if i > 0:
-                printStr += ", "
-            printStr += String(self._vec_ptr[i])
-        printStr += "]"
-        return printStr
+                writer.write(", ")
+            writer.write(self._vec_ptr[unsafe_offset=i])
+        writer.write("]")
 
     @always_inline
-    fn formated_str(self, digits: Int = 2) -> String:
+    def formated_str(self, digits: Int = 2) -> String:
         var printStr: String = "["
         for i in range(self.size):
             if i > 0:
                 printStr += ", "
-            printStr += format_float(self._vec_ptr[i], digits)
+            printStr += format_float(self._vec_ptr[unsafe_offset=i], digits)
         printStr += "]"
         return printStr
 
     @staticmethod
-    fn rand(size: Int) -> MoVector[dtype, simd_width]:
-        var res = MoVector[dtype, simd_width](size)
+    def rand(size: Int) -> MoVector[Self.dtype, Self.simd_width]:
+        var res = MoVector[Self.dtype, Self.simd_width](size)
         rand(res._vec_ptr, size)
-        return res
+        return res^
 
-    fn to_numpy(self) raises -> PythonObject:
+    def to_numpy(self) raises -> PythonObject:
         var np = Python.import_module("numpy")
 
         var type = np.float32
-        if dtype == DType.float64:
+        if Self.dtype == DType.float64:
             type = np.float64
-        elif dtype == DType.float16:
+        elif Self.dtype == DType.float16:
             type = np.float16
 
         var np_vec = np.zeros(self.size, dtype=type)
 
-        memcpy(
-            np_vec.__array_interface__["data"][0].unsafe_get_as_pointer[
-                dtype
+        unsafe_memcpy(
+            dest=np_vec.__array_interface__["data"][0].unsafe_get_as_pointer[
+                Self.dtype
             ](),
-            self._vec_ptr,
-            len(self),
+            src=self._vec_ptr,
+            count=len(self),
         )
-
-        # memcpy(np_vec_ptr, self._vec_ptr, len(self))
 
         return np_vec^
 
     @always_inline
-    fn zero(self) -> None:
-        memset_zero(self._vec_ptr, self.size)
+    def zero(self):
+        unsafe_memset_zero(self._vec_ptr, self.size)
 
     @always_inline
-    fn load[width: Int](self, idx: Int) -> SIMD[dtype, width]:
-        return self._vec_ptr.load[width=width](idx)
+    def load[width: Int](self, idx: Int) -> SIMD[Self.dtype, width]:
+        return self._vec_ptr.unsafe_load[width=width](idx)
 
     @always_inline
-    fn store[width: Int](self, idx: Int, val: SIMD[dtype, width]):
-        return self._vec_ptr.store[width=width](idx, val)
+    def store[width: Int](self, idx: Int, val: SIMD[Self.dtype, width]):
+        self._vec_ptr.unsafe_store[width=width](idx, val)
 
     @always_inline
-    fn _elemwise_scalar_math[
-        func: fn[dtype: DType, width: Int] (
+    def _elemwise_scalar_math[
+        func: def[dtype: DType, width: Int](
             SIMD[dtype, width], SIMD[dtype, width]
-        ) -> SIMD[dtype, width]
-    ](self, s: Scalar[dtype]) -> Self:
-        alias simd_width: Int = self.simd_width
+        ) thin -> SIMD[dtype, width]
+    ](self, s: Scalar[Self.dtype]) -> Self:
         var new_vect = Self(self.size)
 
-        @parameter
-        fn elemwise_vectorize[simd_width: Int](idx: Int) -> None:
-            new_vect._vec_ptr.store[width=simd_width](
+        def elemwise_vectorize[
+            width: Int
+        ](idx: Int) {imm self, imm s, imm new_vect}:
+            new_vect._vec_ptr.unsafe_store[width=width](
                 idx,
-                func[dtype, simd_width](
-                    self._vec_ptr.load[width=simd_width](idx),
-                    SIMD[dtype, simd_width](s),
+                func[Self.dtype, width](
+                    self._vec_ptr.unsafe_load[width=width](idx),
+                    SIMD[Self.dtype, width](s),
                 ),
             )
 
-        vectorize[elemwise_vectorize, simd_width](self.size)
-        return new_vect
+        vectorize[Self.simd_width](self.size, elemwise_vectorize)
+        return new_vect^
 
     @always_inline
-    fn _elemwise_vec_vec[
-        func: fn[dtype: DType, width: Int] (
+    def _elemwise_vec_vec[
+        func: def[dtype: DType, width: Int](
             SIMD[dtype, width], SIMD[dtype, width]
-        ) -> SIMD[dtype, width]
+        ) thin -> SIMD[dtype, width]
     ](self, vec: Self) -> Self:
-        alias simd_width: Int = self.simd_width
         var new_vect = Self(self.size)
 
-        @parameter
-        fn tensor_tensor_vectorize[simd_width: Int](idx: Int) -> None:
-            new_vect._vec_ptr.store[width=simd_width](
+        def tensor_tensor_vectorize[
+            width: Int
+        ](idx: Int) {imm self, imm vec, imm new_vect}:
+            new_vect._vec_ptr.unsafe_store[width=width](
                 idx,
-                func[dtype, simd_width](
-                    self._vec_ptr.load[width=simd_width](idx),
-                    vec._vec_ptr.load[width=simd_width](idx),
+                func[Self.dtype, width](
+                    self._vec_ptr.unsafe_load[width=width](idx),
+                    vec._vec_ptr.unsafe_load[width=width](idx),
                 ),
             )
 
-        vectorize[tensor_tensor_vectorize, simd_width](self.size)
-        return new_vect
+        vectorize[Self.simd_width](self.size, tensor_tensor_vectorize)
+        return new_vect^
 
     @always_inline
-    fn _elemwise_pow(self, p: Int) -> Self:
-        alias simd_width = self.simd_width
+    def _elemwise_pow(self, p: Int) -> Self:
         var new_vect = Self(self.size)
 
-        @parameter
-        fn pow_vectorize[simd_width: Int](idx: Int) -> None:
-            new_vect._vec_ptr.store[width=simd_width](
-                idx, pow(self._vec_ptr.load[width=simd_width](idx), p)
+        def pow_vectorize[
+            width: Int
+        ](idx: Int) {imm self, imm p, imm new_vect}:
+            new_vect._vec_ptr.unsafe_store[width=width](
+                idx, self._vec_ptr.unsafe_load[width=width](idx) ** p
             )
 
-        vectorize[pow_vectorize, simd_width](self.size)
-        return new_vect
+        vectorize[Self.simd_width](self.size, pow_vectorize)
+        return new_vect^
 
     @always_inline
-    fn _elemwise_exp(self) -> Self:
-        alias simd_width = self.simd_width
+    def _elemwise_exp(self) -> Self:
         var new_vect = Self(self.size)
 
-        @parameter
-        fn exp_vectorize[simd_width: Int](idx: Int) -> None:
-            new_vect._vec_ptr.store[width=simd_width](
-                idx, math.exp(self._vec_ptr.load[width=simd_width](idx))
+        def exp_vectorize[width: Int](idx: Int) {imm self, imm new_vect}:
+            new_vect._vec_ptr.unsafe_store[width=width](
+                idx, _exp(self._vec_ptr.unsafe_load[width=width](idx))
             )
 
-        vectorize[exp_vectorize, simd_width](self.size)
-        return new_vect
+        vectorize[Self.simd_width](self.size, exp_vectorize)
+        return new_vect^

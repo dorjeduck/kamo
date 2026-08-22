@@ -1,4 +1,4 @@
 @fieldwise_init
-struct NeuronID(Copyable, Movable):
+struct NeuronID(ImplicitlyCopyable, Movable):
     var layer_id: Int
     var id: Int

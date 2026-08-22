@@ -1,35 +1,26 @@
-from algorithm import vectorize
+from std.algorithm import vectorize
 
-from kamo import dtype, simd_width
-from kamo.func import silu
-from kamo.libs.monum import MoVector, MoMatrix, MoNum
-
-alias SD = Scalar[dtype]
-alias MV = MoVector[dtype, simd_width]
-alias MM = MoMatrix[dtype, simd_width]
-alias SD2 = InlineArray[SD, 2]
+from kamo import MN, MM, MV, SD, SD2, simd_width
+from . import EdgeFunc
 
 
-@fieldwise_init
 struct Identity(EdgeFunc):
     var num_trainable_params: Int
 
-    fn __init__(
+    def __init__(
         out self, num_trainable_params: Int, x_bounds: SD2 = SD2(-1, 1)
     ):
         self.num_trainable_params = num_trainable_params
 
-    fn __del__(owned self):
-        pass
-
-    fn calc_phi_mat(self, phi_mat: MM, xx: MV, grad: Bool = False):
+    def calc_phi_mat(self, phi_mat: MM, xx: MV, grad: Bool = False):
         if not grad:
             for i in range(self.num_trainable_params):
-                phi_mat.insert_col(i, xx)
+                phi_mat.insert_row(i, xx)
         else:
 
-            @parameter
-            fn _one[width: Int](iv: Int):
-                phi_mat._mat_ptr.store[width=width](iv, 1.0)
+            def _one[width: Int](iv: Int) {imm phi_mat}:
+                phi_mat._mat_ptr.unsafe_store[width=width](iv, 1.0)
 
-            vectorize[_one, simd_width](self.num_trainable_params * xx.size)
+            vectorize[simd_width](
+                self.num_trainable_params * xx.size, _one
+            )

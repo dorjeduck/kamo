@@ -1,150 +1,164 @@
-from algorithm import vectorize, parallelize
-from algorithm.functional import elementwise
-from memory import memcpy, memset_zero, UnsafePointer
-from python import Python, PythonObject
-from random import rand
+from std.algorithm import vectorize
+from std.memory import Layout, alloc, unsafe_memcpy, unsafe_memset_zero
+from std.python import Python, PythonObject
+from std.random import rand
 
-from .mo_num import add, sub, mul, div
+from . import MoNum, MoVector
+
+from .mo_num import add, sub, mul, div, format_float
 
 
 struct MoMatrix[dtype: DType, simd_width: Int](
-    Copyable, Movable, Sized, Stringable
-):
-    var _mat_ptr: UnsafePointer[Scalar[dtype]]
+    Copyable, Movable, Sized, Writable
+) where dtype.is_floating_point():
+    var _mat_ptr: Pointer[Scalar[Self.dtype], MutUntrackedOrigin]
     var rows: Int
     var cols: Int
 
     @always_inline
-    fn __init__(out self, rows: Int, cols: Int):
-        self._mat_ptr = UnsafePointer[Scalar[dtype]].alloc(rows * cols)
+    def __init__(out self, rows: Int, cols: Int):
+        self._mat_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=rows * cols)
+        ).unsafe_leak()
 
         self.rows = rows
         self.cols = cols
 
-        memset_zero(self._mat_ptr, self.rows * self.cols)
+        unsafe_memset_zero(self._mat_ptr, self.rows * self.cols)
 
-    fn __init__(out self, rows: Int, cols: Int, val: Scalar[dtype]):
-        self._mat_ptr = UnsafePointer[Scalar[dtype]].alloc(rows * cols)
+    def __init__(out self, rows: Int, cols: Int, val: Scalar[Self.dtype]):
+        self._mat_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=rows * cols)
+        ).unsafe_leak()
 
         self.rows = rows
         self.cols = cols
 
-        @parameter
-        fn _set_val[width: Int](iv: Int) -> None:
-            self._mat_ptr.store[width=width](iv, val)
+        def _set_val[width: Int](iv: Int) {imm self, imm val}:
+            self._mat_ptr.unsafe_store[width=width](iv, val)
 
-        vectorize[_set_val, simd_width](self.rows * self.cols)
+        vectorize[Self.simd_width](self.rows * self.cols, _set_val)
 
     @always_inline
-    fn __init__(out self, rows: Int, cols: Int, *data: Scalar[dtype]):
+    def __init__(out self, rows: Int, cols: Int, *data: Scalar[Self.dtype]):
         var data_len = len(data)
         self.rows = rows
         self.cols = cols
 
-        self._mat_ptr = UnsafePointer[Scalar[dtype]].alloc(data_len)
+        self._mat_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=data_len)
+        ).unsafe_leak()
 
         for i in range(data_len):
-            self._mat_ptr[i] = data[i]
+            self._mat_ptr[unsafe_offset=i] = data[i]
 
     @always_inline
-    fn __init__(
-        out self, rows: Int, cols: Int, owned list: List[Scalar[dtype]]
+    def __init__(
+        out self, rows: Int, cols: Int, var list: List[Scalar[Self.dtype]]
     ):
         var list_len = len(list)
         self.rows = rows
         self.cols = cols
 
-        self._mat_ptr = UnsafePointer[Scalar[dtype]].alloc(list_len)
+        self._mat_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=list_len)
+        ).unsafe_leak()
 
         for i in range(list_len):
-            self._mat_ptr[i] = list[i]
+            self._mat_ptr[unsafe_offset=i] = list[i]
 
     @always_inline
-    fn __init__(
-        out self, rows: Int, cols: Int, mv: MoVector[dtype, simd_width]
+    def __init__(
+        out self,
+        rows: Int,
+        cols: Int,
+        mv: MoVector[Self.dtype, Self.simd_width],
     ):
         self.rows = rows
         self.cols = cols
-        self._mat_ptr = UnsafePointer[Scalar[dtype]].alloc(
-            self.rows * self.cols
-        )
+        self._mat_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=self.rows * self.cols)
+        ).unsafe_leak()
 
         for i in range(self.rows * self.cols):
-            self._mat_ptr[i] = mv[i]
+            self._mat_ptr[unsafe_offset=i] = mv[i]
 
     @always_inline
-    fn __init__(
-        out self, rows: Int, cols: Int, owned ptr: UnsafePointer[Scalar[dtype]]
+    def __init__(
+        out self,
+        rows: Int,
+        cols: Int,
+        var ptr: Pointer[Scalar[Self.dtype], MutUntrackedOrigin],
     ):
         self.rows = rows
         self.cols = cols
         self._mat_ptr = ptr
 
-    fn __del__(owned self):
-        self._mat_ptr.free()
+    def __deinit__(deinit self):
+        self._mat_ptr.unsafe_free()
 
     @always_inline
-    fn __copyinit__(out self, other: Self):
-        # print("cop")
-        self.rows = other.rows
-        self.cols = other.cols
-        self._mat_ptr = UnsafePointer[Scalar[dtype]].alloc(
-            self.rows * self.cols
+    def __init__(out self, *, copy: Self):
+        self.rows = copy.rows
+        self.cols = copy.cols
+        self._mat_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=self.rows * self.cols)
+        ).unsafe_leak()
+        unsafe_memcpy(
+            dest=self._mat_ptr,
+            src=copy._mat_ptr,
+            count=self.rows * self.cols,
         )
-        # print("mm alloc", self._mat_ptr)
-        memcpy(self._mat_ptr, other._mat_ptr, self.rows * self.cols)
 
-    fn __moveinit__(out self, owned existing: Self):
-        # print("mov")
-        self._mat_ptr = existing._mat_ptr
-        self.rows = existing.rows
-        self.cols = existing.cols
-       
+    def __init__(out self, *, deinit move: Self):
+        self._mat_ptr = move._mat_ptr
+        self.rows = move.rows
+        self.cols = move.cols
 
-    fn shape(self) -> String:
+    def shape(self) -> String:
         return "(" + String(self.rows) + "," + String(self.cols) + ")"
 
     @always_inline
-    fn transpose(self) -> MoMatrix[dtype, simd_width]:
-        return MoMatrix[dtype, simd_width](
+    def transpose(self) -> MoMatrix[Self.dtype, Self.simd_width]:
+        return MoMatrix[Self.dtype, Self.simd_width](
             self.cols, self.rows, self._transpose_order()
         )
 
-    fn zero(self):
-        memset_zero(self._mat_ptr, self.rows * self.cols)
+    def zero(self):
+        unsafe_memset_zero(self._mat_ptr, self.rows * self.cols)
 
-    fn __setitem__(self, elem: Int, val: Scalar[dtype]):
-        self._mat_ptr.store[width=1](elem, val)
+    def __setitem__(self, elem: Int, val: Scalar[Self.dtype]):
+        self._mat_ptr.unsafe_store[width=1](elem, val)
 
-    fn __setitem__(self, row: Int, col: Int, val: SIMD[dtype, 1]):
-        return self._mat_ptr.store[width=1](row * self.cols + col, val)
-
-    @always_inline
-    fn __getitem__(self, idx: Int) -> SIMD[dtype, 1]:
-        return self._mat_ptr.load(idx)
+    def __setitem__(self, row: Int, col: Int, val: SIMD[Self.dtype, 1]):
+        self._mat_ptr.unsafe_store[width=1](row * self.cols + col, val)
 
     @always_inline
-    fn __getitem__(self, x: Int, y: Int) -> SIMD[dtype, 1]:
-        return self._mat_ptr.load(x * self.cols + y)
+    def __getitem__(self, idx: Int) -> SIMD[Self.dtype, 1]:
+        return self._mat_ptr.unsafe_load(idx)
 
     @always_inline
-    fn __len__(self) -> Int:
+    def __getitem__(self, x: Int, y: Int) -> SIMD[Self.dtype, 1]:
+        return self._mat_ptr.unsafe_load(x * self.cols + y)
+
+    @always_inline
+    def __len__(self) -> Int:
         return self.rows * self.cols
 
-    fn load[width: Int](self, x: Int, y: Int) -> SIMD[dtype, width]:
-        return self._mat_ptr.load[width=width](x * self.cols + y)
+    def load[width: Int](self, x: Int, y: Int) -> SIMD[Self.dtype, width]:
+        return self._mat_ptr.unsafe_load[width=width](x * self.cols + y)
 
-    fn store[width: Int](self, x: Int, y: Int, val: SIMD[dtype, width]):
-        return self._mat_ptr.store[width=width](x * self.cols + y, val)
+    def store[width: Int](self, x: Int, y: Int, val: SIMD[Self.dtype, width]):
+        self._mat_ptr.unsafe_store[width=width](x * self.cols + y, val)
 
-    fn __matmul__(self, mat: Self) -> MoMatrix[dtype, simd_width]:
-        var res = MoMatrix[dtype, simd_width](self.rows, mat.cols)
-        ##print(self.shape(),mat.shape())
+    def __matmul__(self, mat: Self) -> MoMatrix[Self.dtype, Self.simd_width]:
+        var res = MoMatrix[Self.dtype, Self.simd_width](self.rows, mat.cols)
         for m in range(res.rows):
             for k in range(self.cols):
 
-                @parameter
-                fn dot[width: Int](iv: Int):
+                def dot[
+                    width: Int
+                ](iv: Int) {imm self, imm mat, imm res, imm m, imm k}:
                     res.store[width](
                         m,
                         iv,
@@ -152,13 +166,13 @@ struct MoMatrix[dtype: DType, simd_width: Int](
                         + self[m, k] * mat.load[width](k, iv),
                     )
 
-                vectorize[dot, simd_width](size=res.cols)
+                vectorize[Self.simd_width](res.cols, dot)
 
-        return res
+        return res^
 
-    fn __matmul__(
-        self, vec: MoVector[dtype, simd_width]
-    ) -> MoVector[dtype, simd_width]:
+    def __matmul__(
+        self, vec: MoVector[Self.dtype, Self.simd_width]
+    ) -> MoVector[Self.dtype, Self.simd_width]:
         if self.cols != vec.size:
             print(
                 "trouble __matmul__",
@@ -170,146 +184,162 @@ struct MoMatrix[dtype: DType, simd_width: Int](
                 self.rows,
             )
 
-        var res = MoVector[dtype, simd_width](self.rows)
+        var res = MoVector[Self.dtype, Self.simd_width](self.rows)
         for m in range(self.rows):
 
-            @parameter
-            fn dot[width: Int](iv: Int):
+            def dot[width: Int](iv: Int) {imm self, imm vec, imm res, imm m}:
                 res.store[width](
                     m,
                     res.load[width](m)
                     + self.load[width](m, iv) * vec.load[width](iv),
                 )
 
-            vectorize[dot, simd_width](size=self.cols)
+            vectorize[Self.simd_width](self.cols, dot)
 
-        return res
+        return res^
 
-    fn __rmatmul__(
-        self, vec: MoVector[dtype, simd_width]
-    ) -> MoVector[dtype, simd_width]:
+    def __rmatmul__(
+        self, vec: MoVector[Self.dtype, Self.simd_width]
+    ) -> MoVector[Self.dtype, Self.simd_width]:
         if vec.size != self.rows:
             print("trouble __rmatmul__")
         return self.transpose().__matmul__(vec)
 
     @always_inline
-    fn __mul__(self, mat: Self) -> Self:
-        return MoNum[dtype, simd_width]._elemwise_matrix_matrix[mul](self, mat)
+    def __mul__(self, mat: Self) -> Self:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_matrix_matrix[mul](
+            self, mat
+        )
 
     @always_inline
-    fn __mul__(self, val: Scalar[dtype]) -> Self:
-        return MoNum[dtype, simd_width]._elemwise_scalar_math[mul](self, val)
+    def __mul__(self, val: Scalar[Self.dtype]) -> Self:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_scalar_math[mul](
+            self, val
+        )
 
     @always_inline
-    fn __rmul__(self, val: Scalar[dtype]) -> Self:
+    def __rmul__(self, val: Scalar[Self.dtype]) -> Self:
         return self.__mul__(val)
 
     @always_inline
-    fn __add__(self, mat: Self) -> Self:
-        return MoNum[dtype, simd_width]._elemwise_matrix_matrix[add](self, mat)
+    def __add__(self, mat: Self) -> Self:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_matrix_matrix[add](
+            self, mat
+        )
 
     @always_inline
-    fn __add__(self, val: Scalar[dtype]) -> Self:
-        return MoNum[dtype, simd_width]._elemwise_scalar_math[add](self, val)
+    def __add__(self, val: Scalar[Self.dtype]) -> Self:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_scalar_math[add](
+            self, val
+        )
 
     @always_inline
-    fn __sub__(self, mat: Self) -> Self:
-        return MoNum[dtype, simd_width]._elemwise_matrix_matrix[sub](self, mat)
+    def __sub__(self, mat: Self) -> Self:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_matrix_matrix[sub](
+            self, mat
+        )
 
     @always_inline
-    fn __sub__(self, val: Scalar[dtype]) -> Self:
-        return MoNum[dtype, simd_width]._elemwise_scalar_math[sub](self, val)
+    def __sub__(self, val: Scalar[Self.dtype]) -> Self:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_scalar_math[sub](
+            self, val
+        )
 
     @always_inline
-    fn __iadd__(self, other: Self):
-        @parameter
-        fn matrix_matrix_vectorize[width: Int](iv: Int) -> None:
-            self._mat_ptr.store[width=width](
+    def __iadd__(self, other: Self):
+        def matrix_matrix_vectorize[width: Int](iv: Int) {imm self, imm other}:
+            self._mat_ptr.unsafe_store[width=width](
                 iv,
-                self._mat_ptr.load[width=width](iv)
-                + other._mat_ptr.load[width=width](iv),
+                self._mat_ptr.unsafe_load[width=width](iv)
+                + other._mat_ptr.unsafe_load[width=width](iv),
             )
 
-        vectorize[matrix_matrix_vectorize, simd_width](len(self))
+        vectorize[Self.simd_width](len(self), matrix_matrix_vectorize)
 
     @always_inline
-    fn __isub__(self, other: Self):
+    def __isub__(self, other: Self):
         self.__iadd__(-other)
 
     @always_inline
-    fn __truediv__(self, s: Scalar[dtype]) -> Self:
-        return MoNum[dtype, simd_width]._elemwise_scalar_math[div](self, s)
+    def __truediv__(self, s: Scalar[Self.dtype]) -> Self:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_scalar_math[div](
+            self, s
+        )
 
     @always_inline
-    fn __truediv__(self, mat: Self) -> Self:
-        return MoNum[dtype, simd_width]._elemwise_matrix_matrix[div](self, mat)
+    def __truediv__(self, mat: Self) -> Self:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_matrix_matrix[div](
+            self, mat
+        )
 
     @always_inline
-    fn __pow__(self, p: Int) -> Self:
-        return MoNum[dtype, simd_width]._elemwise_func_pow(self, p)
+    def __pow__(self, p: Int) -> Self:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_func_pow(self, p)
 
     @always_inline
-    fn __eq__(self, val: Int) -> Self:
+    def __eq__(self, val: Int) -> Self:
         var bool_float_array = Self(self.rows, self.cols)
 
-        @parameter
-        fn elemwise_vectorize[width: Int](iv: Int) -> None:
-            var iters = SIMD[dtype, width](0)
-            bool_float_array._mat_ptr.store[width=width](
+        def elemwise_vectorize[
+            width: Int
+        ](iv: Int) {imm self, imm val, imm bool_float_array}:
+            var iters = SIMD[Self.dtype, width](0)
+            bool_float_array._mat_ptr.unsafe_store[width=width](
                 iv,
-                (self._mat_ptr.load[width=width](iv) == val).select(
-                    iters + 1, iters
+                self._mat_ptr.unsafe_load[width=width](iv)
+                .eq(SIMD[Self.dtype, width](val))
+                .select(iters + 1, iters),
+            )
+
+        vectorize[Self.simd_width](len(self), elemwise_vectorize)
+        return bool_float_array^
+
+    @always_inline
+    def __neg__(self) -> Self:
+        return MoNum[Self.dtype, Self.simd_width]._elemwise_scalar_math[mul](
+            self, -1
+        )
+
+    @always_inline
+    def __itruediv__(self, s: Scalar[Self.dtype]):
+        def elemwise_vectorize[width: Int](iv: Int) {imm self, imm s}:
+            self._mat_ptr.unsafe_store[width=width](
+                iv,
+                div[Self.dtype, width](
+                    self._mat_ptr.unsafe_load[width=width](iv),
+                    SIMD[Self.dtype, width](s),
                 ),
             )
 
-        vectorize[elemwise_vectorize, self.simd_width](len(self))
-        return bool_float_array
+        vectorize[Self.simd_width](len(self), elemwise_vectorize)
 
-    @always_inline
-    fn __neg__(self) -> Self:
-        return MoNum[dtype, simd_width]._elemwise_scalar_math[mul](self, -1)
-
-    @always_inline
-    fn __itruediv__(self, s: Scalar[dtype]):
-        @parameter
-        fn elemwise_vectorize[width: Int](iv: Int) -> None:
-            self._mat_ptr.store[width=width](
-                iv,
-                div[dtype, width](
-                    self._mat_ptr.load[width=width](iv), SIMD[dtype, width](s)
-                ),
-            )
-
-        vectorize[elemwise_vectorize, simd_width](len(self))
-
-    fn __str__(self) -> String:
-        var printStr: String = "["
+    def write_to(self, mut writer: Some[Writer]):
+        writer.write("[")
 
         for i in range(self.rows):
             for j in range(self.cols):
                 if j == 0:
-                    printStr += "["
-                printStr += String(self[i, j])
+                    writer.write("[")
+                writer.write(self[i, j])
                 if j < self.cols - 1:
-                    printStr += ", "
+                    writer.write(", ")
                 elif i < self.rows - 1:
-                    printStr += "]\n"
+                    writer.write("]\n")
                 else:
-                    printStr += "]]\n"
-        printStr += (
-            "MoMatrix: "
-            + String(self.rows)
-            + "x"
-            + String(self.cols)
-            + " | "
-            + "DType:"
-            + String(dtype)
-            + "\n"
+                    writer.write("]]\n")
+        writer.write(
+            "MoMatrix: ",
+            self.rows,
+            "x",
+            self.cols,
+            " | ",
+            "DType:",
+            Self.dtype,
+            "\n",
         )
-        return printStr
 
     @always_inline
-    fn formated_str(self, digits: Int = 2) -> String:
+    def formated_str(self, digits: Int = 2) -> String:
         var printStr: String = "["
 
         for i in range(self.rows):
@@ -330,174 +360,184 @@ struct MoMatrix[dtype: DType, simd_width: Int](
             + String(self.cols)
             + " | "
             + "DType:"
-            + String(dtype)
+            + String(Self.dtype)
             + "\n"
         )
         return printStr
 
     @always_inline
-    fn insert(self, mv: MoVector[dtype, simd_width], start_pos: Int):
-        # for i in range(len(v)):
-        #    self._mat_ptr[pos+i]=v._vec_ptr[i]
-
-        memcpy(self._mat_ptr.offset(start_pos), mv._vec_ptr, len(mv))
-
-    @always_inline
-    fn insert(
-        self, val: Scalar[dtype], start_pos: Int, num: Int, step: Int = 1
+    def insert(
+        self, mv: MoVector[Self.dtype, Self.simd_width], start_pos: Int
     ):
-        ##todo optimize?
-        # for i in range(num):
-        #    self._mat_ptr[start_pos + i * step] = val
-
-        @parameter
-        fn _val[width: Int](iv: Int):
-            self._mat_ptr.offset(start_pos + iv * step).strided_store[
-                width=width
-            ](val, step)
-
-        vectorize[_val, simd_width](size=num)
+        unsafe_memcpy(
+            dest=self._mat_ptr.unsafe_offset(start_pos),
+            src=mv._vec_ptr,
+            count=len(mv),
+        )
 
     @always_inline
-    fn insert(self, mv: MoVector[dtype, simd_width], start_pos: Int, step: Int):
-        # todo optimize?
-        # for i in range(len(mv)):
-        #    self._mat_ptr[start_pos + i * step] = mv[i]
+    def insert(
+        self, val: Scalar[Self.dtype], start_pos: Int, num: Int, step: Int = 1
+    ):
+        def _val[
+            width: Int
+        ](iv: Int) {imm self, imm val, imm start_pos, imm step}:
+            self._mat_ptr.unsafe_offset(
+                start_pos + iv * step
+            ).unsafe_strided_store[width=width](val, step)
 
-        @parameter
-        fn _val[width: Int](iv: Int):
-            self._mat_ptr.offset(start_pos + iv * step).strided_store[
-                width=width
-            ](mv.load[width](iv), step)
-
-        vectorize[_val, simd_width](size=mv.size)
+        vectorize[Self.simd_width](num, _val)
 
     @always_inline
-    fn insert_row(self, row: Int, val: Scalar[dtype]):
+    def insert(
+        self,
+        mv: MoVector[Self.dtype, Self.simd_width],
+        start_pos: Int,
+        step: Int,
+    ):
+        def _val[
+            width: Int
+        ](iv: Int) {imm self, imm mv, imm start_pos, imm step}:
+            self._mat_ptr.unsafe_offset(
+                start_pos + iv * step
+            ).unsafe_strided_store[width=width](mv.load[width](iv), step)
+
+        vectorize[Self.simd_width](mv.size, _val)
+
+    @always_inline
+    def insert_row(self, row: Int, val: Scalar[Self.dtype]):
         self.insert(val, row * self.cols, self.cols, 1)
 
     @always_inline
-    fn insert_row(self, row: Int, mv: MoVector[dtype, simd_width]):
-        memcpy(self._mat_ptr.offset(row * self.cols), mv._vec_ptr, len(mv))
+    def insert_row(self, row: Int, mv: MoVector[Self.dtype, Self.simd_width]):
+        unsafe_memcpy(
+            dest=self._mat_ptr.unsafe_offset(row * self.cols),
+            src=mv._vec_ptr,
+            count=len(mv),
+        )
 
     @always_inline
-    fn insert_col(self, col: Int, val: Scalar[dtype]):
+    def insert_col(self, col: Int, val: Scalar[Self.dtype]):
         self.insert(val, col, self.rows, self.cols)
 
     @always_inline
-    fn insert_col(self, col: Int, mv: MoVector[dtype, simd_width]):
+    def insert_col(self, col: Int, mv: MoVector[Self.dtype, Self.simd_width]):
         self.insert(mv, col, self.cols)
 
     @always_inline
-    fn get_row(self, row: Int) -> MoVector[dtype, simd_width]:
-        var res = MoVector[dtype, simd_width](self.cols)
+    def get_row(self, row: Int) -> MoVector[Self.dtype, Self.simd_width]:
+        var res = MoVector[Self.dtype, Self.simd_width](self.cols)
         self.get_row(row, res)
-        return res
+        return res^
 
     @always_inline
-    fn get_row(self, row: Int, mv: MoVector[dtype, simd_width]):
-        # @parameter
-        # fn _getrow[width:Int](iv:Int):
-        #    mv.store[width](iv,self.load[width](row,iv))
-        # vectorize[_getrow,simd_width](self.cols)
-
-        memcpy(mv._vec_ptr, self._mat_ptr.offset(row * self.cols), len(mv))
+    def get_row(self, row: Int, mv: MoVector[Self.dtype, Self.simd_width]):
+        unsafe_memcpy(
+            dest=mv._vec_ptr,
+            src=self._mat_ptr.unsafe_offset(row * self.cols),
+            count=len(mv),
+        )
 
     @always_inline
-    fn get_col(self, col: Int) -> MoVector[dtype, simd_width]:
-        var res = MoVector[dtype, simd_width](self.rows)
+    def get_col(self, col: Int) -> MoVector[Self.dtype, Self.simd_width]:
+        var res = MoVector[Self.dtype, Self.simd_width](self.rows)
 
-        # for i in range(self.rows):
-        #    res[i] = self[i, col]
-
-        @parameter
-        fn _get_col[width: Int](iv: Int):
-            res._vec_ptr.store[width=width](
+        def _get_col[width: Int](iv: Int) {imm self, imm col, imm res}:
+            res._vec_ptr.unsafe_store[width=width](
                 iv,
-                self._mat_ptr.offset(col + iv * self.cols).strided_load[
-                    width=width
-                ](self.cols),
+                self._mat_ptr.unsafe_offset(
+                    col + iv * self.cols
+                ).unsafe_strided_load[width=width](self.cols),
             )
 
-        vectorize[_get_col, simd_width](self.rows)
+        vectorize[Self.simd_width](self.rows, _get_col)
 
-        return res
+        return res^
 
     @always_inline
-    fn flatten(self) -> MoVector[dtype, simd_width]:
-        var res = MoVector[dtype, simd_width](self.rows * self.cols)
+    def flatten(self) -> MoVector[Self.dtype, Self.simd_width]:
+        var res = MoVector[Self.dtype, Self.simd_width](self.rows * self.cols)
 
-        memcpy(res._vec_ptr, self._mat_ptr, self.rows * self.cols)
+        unsafe_memcpy(
+            dest=res._vec_ptr,
+            src=self._mat_ptr,
+            count=self.rows * self.cols,
+        )
 
-        return res
+        return res^
 
     @staticmethod
-    fn rand(
+    def rand(
         rows: Int,
         cols: Int,
-        low: Scalar[dtype] = 0.0,
-        high: Scalar[dtype] = 1.0,
+        low: Scalar[Self.dtype] = 0.0,
+        high: Scalar[Self.dtype] = 1.0,
     ) -> Self:
-        var res = MoMatrix[dtype, simd_width](rows, cols)
+        var res = MoMatrix[Self.dtype, Self.simd_width](rows, cols)
         rand(res._mat_ptr, rows * cols)
 
         if low != 0 or high != 1:
 
-            @parameter
-            fn _map[width: Int](iv: Int):
-                res._mat_ptr.store[width=width](
+            def _map[width: Int](iv: Int) {imm res, imm low, imm high}:
+                res._mat_ptr.unsafe_store[width=width](
                     iv,
-                    (low + res._mat_ptr.load[width=width](iv) * (high - low)),
+                    (
+                        low
+                        + res._mat_ptr.unsafe_load[width=width](iv)
+                        * (high - low)
+                    ),
                 )
 
-            vectorize[_map, simd_width](rows * cols)
+            vectorize[Self.simd_width](rows * cols, _map)
 
-        return res
+        return res^
 
     @staticmethod
-    fn diag(vec: MoVector[dtype]) -> Self:
+    def diag(vec: MoVector[Self.dtype, Self.simd_width]) -> Self:
         var res = Self(vec.size, vec.size)
         for i in range(vec.size):
-            res._mat_ptr.store[width=1](i * vec.size + i, vec[i])
-        return res
+            res._mat_ptr.unsafe_store[width=1](i * vec.size + i, vec[i])
+        return res^
 
-    fn to_numpy(self) raises -> PythonObject:
+    def to_numpy(self) raises -> PythonObject:
         var np = Python.import_module("numpy")
 
         var type = np.float32
-        if dtype == DType.float64:
+        if Self.dtype == DType.float64:
             type = np.float64
-        elif dtype == DType.float16:
+        elif Self.dtype == DType.float16:
             type = np.float16
 
         var np_arr = np.zeros([self.rows, self.cols], dtype=type)
 
-        memcpy(
-            np_arr.__array_interface__["data"][0].unsafe_get_as_pointer[
-                dtype
+        unsafe_memcpy(
+            dest=np_arr.__array_interface__["data"][0].unsafe_get_as_pointer[
+                Self.dtype
             ](),
-            self._mat_ptr,
-            self.rows * self.cols,
+            src=self._mat_ptr,
+            count=self.rows * self.cols,
         )
 
-        # memcpy(np_array_ptr, self._mat_ptr, self.rows * self.cols)
-
         return np_arr^
-    
 
-    fn _transpose_order(self) -> UnsafePointer[Scalar[dtype]]:
-        var new_ptr = UnsafePointer[Scalar[dtype]].alloc(self.rows * self.cols)
+    def _transpose_order(
+        self,
+    ) -> Pointer[Scalar[Self.dtype], MutUntrackedOrigin]:
+        var new_ptr = alloc(
+            Layout[Scalar[Self.dtype]](count=self.rows * self.cols)
+        ).unsafe_leak()
 
         for idx_col in range(self.cols):
-            var tmp_ptr = self._mat_ptr.offset(idx_col)
+            var tmp_ptr = self._mat_ptr.unsafe_offset(idx_col)
 
-            @parameter
-            fn convert[width: Int](iv: Int) -> None:
-                new_ptr.store[width=width](
+            def convert[
+                width: Int
+            ](iv: Int) {imm self, mut tmp_ptr, imm new_ptr, imm idx_col}:
+                new_ptr.unsafe_store[width=width](
                     iv + idx_col * self.rows,
-                    tmp_ptr.strided_load[width=width](self.cols),
+                    tmp_ptr.unsafe_strided_load[width=width](self.cols),
                 )
-                tmp_ptr = tmp_ptr.offset(width * self.cols)
+                tmp_ptr = tmp_ptr.unsafe_offset(width * self.cols)
 
-            vectorize[convert, simd_width](self.rows)
+            vectorize[Self.simd_width](self.rows, convert)
         return new_ptr

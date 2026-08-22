@@ -1,6 +1,5 @@
 
-from python import Python
-from sys.terminate import exit 
+from std.python import Python
 
 from kamo import MN,MM,MV,SD,SD2
 from kamo.feed_forward_network import FeedForward
@@ -9,19 +8,19 @@ from kamo.func.edge import BSplineSilu,ChebyshevPolynomial,GaussianRBF
 from kamo.func.loss import SquaredLoss
 from kamo.neuron import NeuronType,NeuronKAN,NeuronNN
 
-fn main() raises:
+def main() raises:
 
-    alias SEED = 109
+    comptime SEED = 111
 
     # KAN compile time settings
-    alias NUM_TRAINABLE_EDGE_PARAMS_BSPLINE = 7
-    alias NUM_TRAINABLE_EDGE_PARAMS_CHEBYSHEV = 3
-    alias NUM_TRAINABLE_EDGE_PARAMS_GAUSSIAN= 4
-    alias X_BOUNDS = SD2(-1,1)
-    alias PHI_CACHING = True
+    comptime NUM_TRAINABLE_EDGE_PARAMS_BSPLINE = 7
+    comptime NUM_TRAINABLE_EDGE_PARAMS_CHEBYSHEV = 3
+    comptime NUM_TRAINABLE_EDGE_PARAMS_GAUSSIAN= 4
+    comptime X_BOUNDS = SD2(-1,1)
+    comptime PHI_CACHING = True
    
     # NN compile time setting
-    alias ACTIVATION_NN = relu
+    comptime ACTIVATION_NN = relu
 
     ## training  parameter
 
@@ -37,7 +36,7 @@ fn main() raises:
     var x1_num = 8
     var x2_num = 10
 
-    fn fun2d(x1:SD,x2:SD)->SD:
+    def fun2d(x1:SD,x2:SD)->SD:
         return x1 * MN.pow(x2, 0.5)
   
     var x_train = MM(x1_num*x2_num,2) # 2 input values
@@ -65,7 +64,7 @@ fn main() raises:
             PHI_CACHING
         ]
         (
-            List[Int](2,2, 1),
+            [2, 2, 1],
             num_trainable_edge_params=NUM_TRAINABLE_EDGE_PARAMS_BSPLINE,
             learning_rate=learning_rate_kan_bspline,
             weights_range=SD2(-.1, .1),
@@ -88,7 +87,7 @@ fn main() raises:
             PHI_CACHING
         ]
         (
-            List[Int](2,2, 1),
+            [2, 2, 1],
             num_trainable_edge_params=NUM_TRAINABLE_EDGE_PARAMS_CHEBYSHEV,
             learning_rate=learning_rate_kan_cheby,
             weights_range=SD2(-.1, .1),
@@ -110,7 +109,7 @@ fn main() raises:
             PHI_CACHING
         ]
         (
-            List[Int](2,2, 1),
+            [2, 2, 1],
             num_trainable_edge_params=NUM_TRAINABLE_EDGE_PARAMS_GAUSSIAN,
             learning_rate=learning_rate_kan_gaussian,
             weights_range=SD2(-.1, .1),
@@ -134,7 +133,7 @@ fn main() raises:
             SquaredLoss
         ]
         (
-            List[Int](2, 6, 1), 
+            [2, 6, 1], 
             num_trainable_edge_params=1, # layer size
             learning_rate=learning_rate_nn,
             weights_range=SD2(-.1, .1),
@@ -149,10 +148,9 @@ fn main() raises:
 
     ## plots
 
-    var m1:MM
-    var m2:MM
-
-    m1,m2 = MN.meshgrid(x1,x2)
+    var mesh = MN.meshgrid(x1,x2)
+    var m1 = mesh[0].copy()
+    var m2 = mesh[1].copy()
     var ym = MM(x2.size,x1.size)
     var kan1m = MM(x2.size,x1.size)
     var kan2m = MM(x2.size,x1.size)
