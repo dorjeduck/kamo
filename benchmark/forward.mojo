@@ -1,3 +1,5 @@
+from std.time import perf_counter
+
 from kamo import MN,MM,MV,SD,SD2
 from kamo.feed_forward_network import FeedForward
 from kamo.func.edge import GaussianRBF
@@ -13,10 +15,10 @@ def main() raises:
     comptime X_BOUNDS = SD2(-1,1)
     comptime SEED = 444
 
-    ## training  parameter
-    var n_max_iter_train = 5000
-    var loss_tolerance:SD = 0.005
     var learning_rate_kan:SD = 0.01
+
+    ## benchmark parameter
+    var n_repeats = 10
     
     var num_pix = 28*28
     var num_rows = 60
@@ -51,4 +53,20 @@ def main() raises:
             seed_val=SEED
         )
 
-        
+    ## benchmark the forward pass
+
+    print("Warming up")
+    _ = kan1(x_train.get_row(0))
+
+    print("Benchmarking", n_repeats, "passes over", num_rows, "samples")
+
+    var start = perf_counter()
+    for _ in range(n_repeats):
+        for i in range(num_rows):
+            _ = kan1(x_train.get_row(i))
+    var elapsed = perf_counter() - start
+
+    var n_forward = n_repeats * num_rows
+    print("  total       :", elapsed, "s")
+    print("  per sample  :", elapsed / Float64(n_forward) * 1000.0, "ms")
+    print("  throughput  :", Float64(n_forward) / elapsed, "samples/s")

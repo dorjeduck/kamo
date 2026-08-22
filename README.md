@@ -71,6 +71,18 @@ Currently, this project is for our own educational purposes, with no immediate p
 
 * 2026.08.22
   * Updated to Mojo 1.0
+  * The output neuron is now linear instead of ReLU. A ReLU output can only
+    emit values >= 0 and has zero derivative once its pre-activation turns
+    negative, which left the network predicting 0 forever for some
+    initialisations.
+  * `NeuronNN` now initialises with a small positive bias, for the same reason.
+  * Fixed `FeedForward` seeding the RNG *after* drawing the weights, so the
+    first model in each script ignored `seed_val` and was not reproducible.
+  * Fixed `MoNum.arange` (dropped its last element, ignored `step`) and
+    `MoNum._minmax` (wrong minimum for data at or above 10).
+  * `benchmark/forward.mojo` now times the forward pass.
+  * Results differ from earlier versions: the RNG stream changed with Mojo 1.0
+    and the first model in each script is now genuinely seeded.
 * 2025.08.05
   * Updated to Mojo 25.5
 * 2025.07.29
