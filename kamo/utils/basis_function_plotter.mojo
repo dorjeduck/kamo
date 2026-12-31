@@ -8,7 +8,7 @@ struct BasisFunctionPlotter:
     var num_plot_data: Int
     var x_bounds: SD2
     var num_func: Int
-    var colors: InlineArray[String, 8]
+    var colors: Array[String, 8]
 
     var plt: PythonObject
 

@@ -18,14 +18,14 @@ struct MoVector[dtype: DType, simd_width: Int](
     def __init__(out self, size: Int):
         self.size = size
         self._vec_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=size)
+            Layout[Scalar[Self.dtype]](length=size)
         ).unsafe_leak()
         unsafe_memset_zero(self._vec_ptr, self.size)
 
     def __init__(out self, size: Int, val: Scalar[Self.dtype]):
         self.size = size
         self._vec_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=size)
+            Layout[Scalar[Self.dtype]](length=size)
         ).unsafe_leak()
 
         def _set_val[width: Int](iv: Int) {imm self, imm val}:
@@ -36,7 +36,7 @@ struct MoVector[dtype: DType, simd_width: Int](
     def __init__(out self, size: Int, *data: Scalar[Self.dtype]):
         self.size = size
         self._vec_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=self.size)
+            Layout[Scalar[Self.dtype]](length=self.size)
         ).unsafe_leak()
         for i in range(self.size):
             self._vec_ptr[unsafe_offset=i] = data[i]
@@ -52,7 +52,7 @@ struct MoVector[dtype: DType, simd_width: Int](
     def __init__(out self, list: List[Scalar[Self.dtype]]):
         self.size = len(list)
         self._vec_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=self.size)
+            Layout[Scalar[Self.dtype]](length=self.size)
         ).unsafe_leak()
         for i in range(self.size):
             self._vec_ptr[unsafe_offset=i] = list[i]
@@ -60,7 +60,7 @@ struct MoVector[dtype: DType, simd_width: Int](
     def __init__(out self, *, copy: Self):
         self.size = copy.size
         self._vec_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=self.size)
+            Layout[Scalar[Self.dtype]](length=self.size)
         ).unsafe_leak()
         unsafe_memcpy(dest=self._vec_ptr, src=copy._vec_ptr, count=self.size)
 

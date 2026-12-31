@@ -18,7 +18,7 @@ struct MoMatrix[dtype: DType, simd_width: Int](
     @always_inline
     def __init__(out self, rows: Int, cols: Int):
         self._mat_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=rows * cols)
+            Layout[Scalar[Self.dtype]](length=rows * cols)
         ).unsafe_leak()
 
         self.rows = rows
@@ -28,7 +28,7 @@ struct MoMatrix[dtype: DType, simd_width: Int](
 
     def __init__(out self, rows: Int, cols: Int, val: Scalar[Self.dtype]):
         self._mat_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=rows * cols)
+            Layout[Scalar[Self.dtype]](length=rows * cols)
         ).unsafe_leak()
 
         self.rows = rows
@@ -46,7 +46,7 @@ struct MoMatrix[dtype: DType, simd_width: Int](
         self.cols = cols
 
         self._mat_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=data_len)
+            Layout[Scalar[Self.dtype]](length=data_len)
         ).unsafe_leak()
 
         for i in range(data_len):
@@ -61,7 +61,7 @@ struct MoMatrix[dtype: DType, simd_width: Int](
         self.cols = cols
 
         self._mat_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=list_len)
+            Layout[Scalar[Self.dtype]](length=list_len)
         ).unsafe_leak()
 
         for i in range(list_len):
@@ -77,7 +77,7 @@ struct MoMatrix[dtype: DType, simd_width: Int](
         self.rows = rows
         self.cols = cols
         self._mat_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=self.rows * self.cols)
+            Layout[Scalar[Self.dtype]](length=self.rows * self.cols)
         ).unsafe_leak()
 
         for i in range(self.rows * self.cols):
@@ -102,7 +102,7 @@ struct MoMatrix[dtype: DType, simd_width: Int](
         self.rows = copy.rows
         self.cols = copy.cols
         self._mat_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=self.rows * self.cols)
+            Layout[Scalar[Self.dtype]](length=self.rows * self.cols)
         ).unsafe_leak()
         unsafe_memcpy(
             dest=self._mat_ptr,
@@ -524,7 +524,7 @@ struct MoMatrix[dtype: DType, simd_width: Int](
         self,
     ) -> Pointer[Scalar[Self.dtype], MutUntrackedOrigin]:
         var new_ptr = alloc(
-            Layout[Scalar[Self.dtype]](count=self.rows * self.cols)
+            Layout[Scalar[Self.dtype]](length=self.rows * self.cols)
         ).unsafe_leak()
 
         for idx_col in range(self.cols):

@@ -17,7 +17,7 @@ struct Bounds(ImplicitlyCopyable, Movable, Writable):
     """An inclusive `[lo, hi]` interval.
 
     Used both as a runtime value and as a struct parameter, so it must be
-    `ImplicitlyCopyable`: a comptime `InlineArray` cannot be materialised to
+    `ImplicitlyCopyable`: a comptime `Array` cannot be materialised to
     runtime.
     """
 

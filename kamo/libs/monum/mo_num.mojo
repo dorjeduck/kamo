@@ -402,7 +402,7 @@ struct MoNum[dtype: DType, simd_width: Int]
     def _elemwise_func_1[
         func: def[dtype: DType, width: Int] (SIMD[dtype, width]) thin -> SIMD[
             dtype, width
-        ]
+        ] where dtype.is_floating_point()
     ](
         mv: MoVector[Self.dtype, Self.simd_width]
     ) -> MoVector[Self.dtype, Self.simd_width]:
@@ -420,7 +420,7 @@ struct MoNum[dtype: DType, simd_width: Int]
     def _elemwise_func_1[
         func: def[dtype: DType, width: Int] (SIMD[dtype, width]) thin -> SIMD[
             dtype, width
-        ]
+        ] where dtype.is_floating_point()
     ](
         mm: MoMatrix[Self.dtype, Self.simd_width]
     ) -> MoMatrix[Self.dtype, Self.simd_width]:
